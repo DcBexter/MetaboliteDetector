@@ -12,7 +12,7 @@ md-core = { path = "crates/md-core" }
 base64 = "0.23.1"
 eframe = "0.37"
 egui_extras = { version = "0.37", default-features = false }
-egui_kittest = "0.37"
+egui_kittest = "0.38"
 egui_plot = "0.38"
 flate2 = "1.1.10"
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }
