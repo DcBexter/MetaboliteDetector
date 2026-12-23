@@ -1,5 +1,11 @@
 # MetaboliteDetector
 
+[![Version](https://img.shields.io/github/v/release/DcBexter/MetaboliteDetector?include_prereleases&label=Version)](../../releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/DcBexter/MetaboliteDetector/ci.yml?branch=main&label=Build)](../../actions/workflows/ci.yml)
+[![Security](https://sonarcloud.io/api/project_badges/measure?project=DcBexter_MetaboliteDetector&metric=security_rating)](https://sonarcloud.io/summary/overall?id=DcBexter_MetaboliteDetector)
+[![Downloads](https://img.shields.io/github/downloads/DcBexter/MetaboliteDetector/total?label=Downloads)](../../releases)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/DcBexter)
+
 Deconvolution, identification and quantification of GC/MS metabolomics data. A Rust rewrite of
 MetaboliteDetector 3.3 that reads its old files and runs natively on Windows and Linux (macOS from source),
 without R or Qt installs.
