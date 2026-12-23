@@ -3,6 +3,10 @@
 What is new for users. The app shows the entries between the installed and the newest version in its update
 window, and the release page shows them too. Newest version first, one `## X.Y.Z` heading each.
 
+## 0.2.3
+
+- **New logo:** The app now has its own icon: in the window, the taskbar, on the desktop, in the Start menu and in the list of installed apps. The About window shows it too.
+
 ## 0.2.2
 
 - **See why an update is worth it:** The update window now lists what changed since your version.

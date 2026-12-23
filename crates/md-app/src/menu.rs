@@ -156,8 +156,22 @@ impl App {
     fn about(&mut self, ui: &mut egui::Ui) {
         const VERSION: &str = env!("CARGO_PKG_VERSION");
         const DOI: &str = "https://doi.org/10.1021/ac802689c";
-        ui.heading("MetaboliteDetector");
-        ui.label(tf!("Version {VERSION}", "Version {VERSION}"));
+        let icon = self.about_icon.get_or_insert_with(|| {
+            let icon = crate::icon();
+            let size = [icon.width as usize, icon.height as usize];
+            ui.ctx().load_texture(
+                "icon",
+                egui::ColorImage::from_rgba_unmultiplied(size, &icon.rgba),
+                egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear)),
+            )
+        });
+        ui.horizontal(|ui| {
+            ui.image((icon.id(), egui::vec2(64.0, 64.0)));
+            ui.vertical(|ui| {
+                ui.heading("MetaboliteDetector");
+                ui.label(tf!("Version {VERSION}", "Version {VERSION}"));
+            });
+        });
         ui.label(t(
             "Finds, identifies and quantifies substances in GC/MS measurements.",
             "Findet, erkennt und quantifiziert Substanzen in GC/MS-Messungen.",

@@ -1,4 +1,4 @@
-<h1 align="center">MetaboliteDetector</h1>
+<h1 align="center"><img src="https://raw.githubusercontent.com/DcBexter/MetaboliteDetector/main/assets/logo.png" alt="MetaboliteDetector" width="800"></h1>
 
 <p align="center">
 <a href="https://github.com/DcBexter/MetaboliteDetector/releases"><img src="https://img.shields.io/github/v/release/DcBexter/MetaboliteDetector?include_prereleases&amp;label=Version" alt="Version"></a>

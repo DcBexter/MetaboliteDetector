@@ -49,6 +49,12 @@ mod view;
 use jobs::{Job, Slot};
 use lang::Msg;
 
+/// The program icon, for the window and About.
+fn icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icon.png"))
+        .expect("assets/icon.png is a valid PNG")
+}
+
 fn main() -> eframe::Result {
     // First, so the notes of `guard` and a failed start come in it too; a saved choice replaces it
     // in `restore`.
@@ -60,6 +66,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("MetaboliteDetector")
+            .with_icon(icon())
             .with_inner_size([1200.0, 800.0]),
         persistence_path: file.clone(),
         ..Default::default()
@@ -141,6 +148,8 @@ struct App {
     /// Detected Peaks also draws the modelled profile of each ion.
     model_profile: bool,
     about_open: bool,
+    /// The icon in About, loaded when it is first shown.
+    about_icon: Option<egui::TextureHandle>,
     /// Run whose TIC zoom is shown; another run starts unzoomed.
     plotted: Option<std::sync::Weak<md_core::Chromatogram>>,
 }
@@ -182,6 +191,7 @@ impl Default for App {
             guided: guided::Guided::default(),
             model_profile: false,
             about_open: false,
+            about_icon: None,
             plotted: None,
         }
     }
