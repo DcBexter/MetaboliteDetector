@@ -6,7 +6,7 @@ use crate::App;
 use crate::results::stepped;
 
 pub const REPO: &str = "https://github.com/DcBexter/MetaboliteDetector";
-pub const MANUAL: &str = "https://github.com/DcBexter/MetaboliteDetector#readme";
+pub const MANUAL: &str = "https://github.com/DcBexter/MetaboliteDetector/blob/main/docs/manual.md";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Action {
