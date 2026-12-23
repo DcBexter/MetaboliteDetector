@@ -68,7 +68,7 @@ fn get(agent: &ureq::Agent, url: &str, accept: &str) -> Result<Vec<u8>, Msg> {
 pub fn check(cache: Option<&Path>) -> Result<Vec<Release>, Msg> {
     let agent = agent(Duration::from_secs(30));
     let body = get(&agent, RELEASES_URL, "application/vnd.github+json")?;
-    let releases = release::releases(&String::from_utf8_lossy(&body))?;
+    let releases = release::parse_releases(&String::from_utf8_lossy(&body))?;
     // Best effort: without it the notice only comes back with the next check.
     if let Some(cache) = cache {
         std::fs::create_dir_all(cache.parent().unwrap_or(cache)).ok();
@@ -98,9 +98,9 @@ pub fn install(release: &Release, kind: Kind, exe: &Path) -> Result<(), Msg> {
     release::verify(&data, &String::from_utf8_lossy(&sums), &name)?;
     match kind {
         Kind::Msi { all_users } => install_msi(&data, &name, all_users, exe),
-        Kind::Portable => replace_exe(&data, exe),
+        Kind::Portable => start(exe, &replace_exe(&data, exe)?),
         Kind::Linux => {
-            let kept = replace_from_tar_gz(&data, exe).map_err(|e| {
+            let replaced = replace_from_tar_gz(&data, exe).map_err(|e| {
                 let dir = exe.parent().unwrap_or(exe).display();
                 msg!(
                     "Could not replace the binaries in {dir}: {e}. Download the update from {}",
@@ -109,54 +109,54 @@ pub fn install(release: &Release, kind: Kind, exe: &Path) -> Result<(), Msg> {
                     release.page
                 )
             })?;
-            start(exe, &kept)
+            start(exe, &replaced)
         }
     }
 }
 
-/// `exe` with `suffix` appended to its file name (`app.exe` → `app.exe.old`).
-fn side(exe: &Path, suffix: &str) -> PathBuf {
-    let mut s = OsString::from(exe.as_os_str());
-    s.push(suffix);
-    s.into()
+/// `file` with `suffix` appended to its name (`app.exe` → `app.exe.new`).
+fn with_suffix(file: &Path, suffix: &str) -> PathBuf {
+    let mut path = OsString::from(file.as_os_str());
+    path.push(suffix);
+    path.into()
 }
 
-/// A replaced file, where its previous version is kept and the lock on that one. The lock lasts until
-/// the update is through, so another window's [`remove_old`] leaves the way back alone.
-type Kept = (PathBuf, PathBuf, Option<File>);
+/// (replaced file, its previous version, lock on the previous version). The lock lasts until the
+/// update is through, so another window's [`remove_previous`] does not delete that version.
+type Replaced = (PathBuf, PathBuf, Option<File>);
 
 /// Marks a kept previous file; a number that is new for each update follows. Up to 0.2.1 it was
 /// `.old`, which those versions delete as soon as they start.
 const PREVIOUS: &str = ".previous-";
 
-/// Removes the previous files an update kept. Not before the old version had time to see this one
-/// run and to exit: until then it may still need them back, and Windows locks its exe.
-pub fn remove_old(exe: &Path) {
-    let old = kept_files(exe);
-    if !old.is_empty() {
+/// Removes the previous files an update left, after 10 s: until then the previous version may still
+/// be checking that this one runs, and Windows locks its exe until it exits.
+pub fn remove_previous(exe: &Path) {
+    let previous = previous_files(exe);
+    if !previous.is_empty() {
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(10));
-            remove_unlocked(&old);
+            remove_unlocked(&previous);
         });
     }
 }
 
-/// Removes `files` except those a running update holds; a later start removes them.
+/// Removes `files` except those a running update has locked; a later start removes them.
 fn remove_unlocked(files: &[PathBuf]) {
-    for f in files {
-        let held = File::open(f)
+    for file in files {
+        let locked = File::open(file)
             .is_ok_and(|open| matches!(open.try_lock(), Err(TryLockError::WouldBlock)));
-        if !held {
-            std::fs::remove_file(f).ok();
+        if !locked {
+            std::fs::remove_file(file).ok();
         }
     }
 }
 
 /// The previous files next to `exe`. The names are never used again, so removing them later cannot
 /// hit those of the next update.
-fn kept_files(exe: &Path) -> Vec<PathBuf> {
+fn previous_files(exe: &Path) -> Vec<PathBuf> {
     let names = [exe.file_name().unwrap_or_default(), "md-cli".as_ref()];
-    let kept = |file: &str| {
+    let is_previous = |file: &str| {
         names.iter().any(|name| {
             (file.strip_prefix(&*name.to_string_lossy()))
                 .is_some_and(|rest| rest == ".old" || rest.starts_with(PREVIOUS))
@@ -164,16 +164,16 @@ fn kept_files(exe: &Path) -> Vec<PathBuf> {
     };
     let entries = exe.parent().and_then(|dir| std::fs::read_dir(dir).ok());
     (entries.into_iter().flatten().flatten())
-        .filter(|e| kept(&e.file_name().to_string_lossy()))
+        .filter(|e| is_previous(&e.file_name().to_string_lossy()))
         .map(|e| e.path())
         .collect()
 }
 
-/// Starts the new version of `exe`. If it does not run, the `kept` files come back, so the user
+/// Starts the new version of `exe`. If it does not run, the `replaced` files come back, so the user
 /// never ends up without a working program.
-fn start(exe: &Path, kept: &[Kept]) -> Result<(), Msg> {
+fn start(exe: &Path, replaced: &[Replaced]) -> Result<(), Msg> {
     // Virus scanners often lock a fresh download for some seconds.
-    try_start(exe, 15, Duration::from_secs(1)).map_err(|e| match roll_back(kept) {
+    try_start(exe, 15, Duration::from_secs(1)).map_err(|e| match roll_back(replaced) {
         Ok(()) => msg!(
             "The new version did not start, so the previous one stays installed: {e}",
             "Die neue Version startete nicht, daher bleibt die bisherige installiert: {e}"
@@ -210,44 +210,41 @@ fn try_start(exe: &Path, tries: u32, pause: Duration) -> Result<(), Msg> {
 /// Puts `<file>.new` in the place of each file and keeps the previous one next to it: Windows lets a
 /// running exe be renamed but not overwritten. On an error every file is as before, or the error
 /// names what could not be brought back.
-fn swap(files: &[PathBuf]) -> io::Result<Vec<Kept>> {
+fn replace_files(files: &[PathBuf]) -> io::Result<Vec<Replaced>> {
     let nanos = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH))
         .map_or(0, |d| d.as_nanos());
-    let mut kept = Vec::new();
+    let mut replaced = Vec::new();
     for file in files {
-        let previous = side(file, &format!("{PREVIOUS}{nanos}"));
+        let previous = with_suffix(file, &format!("{PREVIOUS}{nanos}"));
         // Shared, so the file stays readable. Some network drives know no locks; there it goes without.
         let lock = File::open(file)
             .ok()
             .filter(|f| f.try_lock_shared().is_ok());
         let swapped = std::fs::rename(file, &previous).and_then(|()| {
-            kept.push((file.clone(), previous, lock));
-            std::fs::rename(side(file, ".new"), file)
+            replaced.push((file.clone(), previous, lock));
+            std::fs::rename(with_suffix(file, ".new"), file)
         });
         if let Err(e) = swapped {
-            return Err(match roll_back(&kept) {
+            return Err(match roll_back(&replaced) {
                 Ok(()) => e,
-                Err(back) => both(&e, &back),
+                Err(back) => join_errors(&e, &back),
             });
         }
     }
-    Ok(kept)
+    Ok(replaced)
 }
 
-fn both(first: &io::Error, second: &io::Error) -> io::Error {
+fn join_errors(first: &io::Error, second: &io::Error) -> io::Error {
     io::Error::new(first.kind(), format!("{first}; {second}"))
 }
 
-/// Brings back what [`swap`] kept, each file on its own: one that fails does not stop the others.
-fn roll_back(kept: &[Kept]) -> io::Result<()> {
+/// Brings back what [`replace_files`] replaced, each file on its own: one that fails does not stop
+/// the others.
+fn roll_back(replaced: &[Replaced]) -> io::Result<()> {
     let mut result = Ok(());
-    for (file, previous, _) in kept {
-        // Without a previous file the new one stays; a virus scanner may have removed that one.
-        let back = std::fs::metadata(previous).and_then(|_| {
-            std::fs::remove_file(file).ok();
-            std::fs::rename(previous, file)
-        });
-        if let Err(e) = back {
+    for (file, previous, _) in replaced {
+        // Replaces the new file; if the previous one is gone (virus scanner), the new one stays.
+        if let Err(e) = std::fs::rename(previous, file) {
             let e = io::Error::other(tf!(
                 "{} could not be brought back from {}: {e}",
                 "{} konnte nicht aus {} wiederhergestellt werden: {e}",
@@ -256,7 +253,7 @@ fn roll_back(kept: &[Kept]) -> io::Result<()> {
             ));
             result = Err(match result {
                 Ok(()) => e,
-                Err(first) => both(&first, &e),
+                Err(first) => join_errors(&first, &e),
             });
         }
     }
@@ -327,11 +324,11 @@ fn msi_helper(_: &Path, _: &Path, _: bool, _: &Path) -> Result<(), Msg> {
     ))
 }
 
-/// Swaps the portable exe and starts the new one.
-fn replace_exe(data: &[u8], exe: &Path) -> Result<(), Msg> {
-    let new = side(exe, ".new");
-    let kept = std::fs::write(&new, data)
-        .and_then(|()| swap(&[exe.to_owned()]))
+/// Replaces the portable exe.
+fn replace_exe(data: &[u8], exe: &Path) -> Result<Vec<Replaced>, Msg> {
+    let new = with_suffix(exe, ".new");
+    std::fs::write(&new, data)
+        .and_then(|()| replace_files(&[exe.to_owned()]))
         .map_err(|e| {
             std::fs::remove_file(&new).ok();
             msg!(
@@ -339,57 +336,57 @@ fn replace_exe(data: &[u8], exe: &Path) -> Result<(), Msg> {
                 "{} konnte nicht ersetzt werden: {e}",
                 exe.display()
             )
-        })?;
-    start(exe, &kept)
+        })
 }
 
 /// Replaces `exe` and, if it exists, `md-cli` next to it with `metabolite-detector` and `md-cli`
 /// from the release tar.gz (`MetaboliteDetector-X.Y.Z-linux-x64/<file>`). All are written as
 /// `<file>.new` before any is swapped in, so on an error nothing changes.
-fn replace_from_tar_gz(archive: &[u8], exe: &Path) -> io::Result<Vec<Kept>> {
+fn replace_from_tar_gz(archive: &[u8], exe: &Path) -> io::Result<Vec<Replaced>> {
     let cli = exe.with_file_name("md-cli");
-    let mut targets = vec![("metabolite-detector", exe.to_path_buf(), false)];
+    let mut targets = vec![("metabolite-detector", exe.to_path_buf())];
     if cli.exists() {
-        targets.push(("md-cli", cli, false));
+        targets.push(("md-cli", cli));
     }
-    let found =
-        write_new(archive, &mut targets).and_then(|()| match targets.iter().find(|t| !t.2) {
-            Some((name, ..)) => Err(io::Error::other(tf!(
-                "the archive has no {name}",
-                "das Archiv enthält kein {name}"
-            ))),
-            None => Ok(()),
-        });
-    let files: Vec<PathBuf> = targets.into_iter().map(|(_, path, _)| path).collect();
-    found.and_then(|()| swap(&files)).inspect_err(|_| {
-        for file in &files {
-            std::fs::remove_file(side(file, ".new")).ok();
-        }
-    })
+    let written = write_new(archive, &targets);
+    let files: Vec<PathBuf> = targets.into_iter().map(|(_, path)| path).collect();
+    written
+        .and_then(|()| replace_files(&files))
+        .inspect_err(|_| {
+            for file in &files {
+                std::fs::remove_file(with_suffix(file, ".new")).ok();
+            }
+        })
 }
 
-/// Writes each wanted file of the archive to `<target>.new` and marks it found.
-fn write_new(archive: &[u8], targets: &mut [(&str, PathBuf, bool)]) -> io::Result<()> {
+/// Writes the file for each (name in the archive, target) to `<target>.new`; a missing one is an error.
+fn write_new(archive: &[u8], targets: &[(&str, PathBuf)]) -> io::Result<()> {
+    let mut missing: Vec<_> = targets.iter().collect();
     let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(archive));
     for entry in tar.entries()? {
         let mut entry = entry?;
         let path = entry.path()?.into_owned();
         // Only regular files exactly one folder down; the names written are ours, never the archive's.
-        let wanted = targets.iter_mut().find(|(name, ..)| {
+        let wanted = missing.iter().position(|(name, _)| {
             path.components().count() == 2 && path.file_name() == Some(name.as_ref())
         });
-        let Some((_, target, found)) = wanted.filter(|_| entry.header().entry_type().is_file())
-        else {
+        let Some(i) = wanted.filter(|_| entry.header().entry_type().is_file()) else {
             continue;
         };
-        let new = side(target, ".new");
+        let (_, target) = missing.swap_remove(i);
+        let new = with_suffix(target, ".new");
         let mut out = File::create(&new)?;
         io::copy(&mut entry, &mut out)?;
         // The new binary keeps the mode of the one it replaces, never the archive's.
         out.set_permissions(std::fs::metadata(target)?.permissions())?;
-        *found = true;
     }
-    Ok(())
+    match missing.first() {
+        Some((name, _)) => Err(io::Error::other(tf!(
+            "the archive has no {name}",
+            "das Archiv enthält kein {name}"
+        ))),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -439,7 +436,7 @@ mod tests {
         assert_eq!(std::fs::read(&exe).unwrap(), b"new app");
         assert_eq!(std::fs::read(&cli).unwrap(), b"new cli");
         assert!(!dir.join("README.md").exists());
-        assert!(!side(&exe, ".new").exists());
+        assert!(!with_suffix(&exe, ".new").exists());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -457,29 +454,29 @@ mod tests {
             std::fs::write(f, "old").unwrap();
         }
         // The second file has no new version, so the first one is restored as well.
-        std::fs::write(side(&files[0], ".new"), "new").unwrap();
-        assert!(swap(&files).is_err());
+        std::fs::write(with_suffix(&files[0], ".new"), "new").unwrap();
+        assert!(replace_files(&files).is_err());
         let read = |f: &PathBuf| std::fs::read_to_string(f).unwrap();
         assert_eq!(files.each_ref().map(read), ["old", "old"]);
 
         for f in &files {
-            std::fs::write(side(f, ".new"), "new").unwrap();
+            std::fs::write(with_suffix(f, ".new"), "new").unwrap();
         }
-        let kept = swap(&files).unwrap();
+        let replaced = replace_files(&files).unwrap();
         assert_eq!(files.each_ref().map(read), ["new", "new"]);
-        roll_back(&kept).unwrap();
+        roll_back(&replaced).unwrap();
         assert_eq!(files.each_ref().map(read), ["old", "old"]);
-        // Nothing kept: the file in place is not deleted.
-        assert!(roll_back(&kept).is_err());
+        // Nothing replaced: the file in place is not deleted.
+        assert!(roll_back(&replaced).is_err());
         assert_eq!(read(&files[0]), "old");
 
         // One missing file is reported by name and does not keep the other from coming back.
         for f in &files {
-            std::fs::write(side(f, ".new"), "new").unwrap();
+            std::fs::write(with_suffix(f, ".new"), "new").unwrap();
         }
-        let kept = swap(&files).unwrap();
-        std::fs::remove_file(&kept[0].1).unwrap();
-        let error = roll_back(&kept).unwrap_err().to_string();
+        let replaced = replace_files(&files).unwrap();
+        std::fs::remove_file(&replaced[0].1).unwrap();
+        let error = roll_back(&replaced).unwrap_err().to_string();
         assert!(error.contains("app.previous-") && !error.contains("md-cli"));
         assert_eq!(files.each_ref().map(read), ["new", "old"]);
         std::fs::remove_dir_all(&dir).ok();
@@ -492,16 +489,22 @@ mod tests {
         for f in ["app", "app.new", "app.old", "app.older", "notes.old"] {
             std::fs::write(dir.join(f), "").unwrap();
         }
-        let first = swap(std::slice::from_ref(&exe)).unwrap().remove(0).1;
-        std::fs::write(side(&exe, ".new"), "").unwrap();
+        let first = replace_files(std::slice::from_ref(&exe))
+            .unwrap()
+            .remove(0)
+            .1;
+        std::fs::write(with_suffix(&exe, ".new"), "").unwrap();
         std::thread::sleep(Duration::from_millis(1));
-        let second = swap(std::slice::from_ref(&exe)).unwrap().remove(0).1;
+        let second = replace_files(std::slice::from_ref(&exe))
+            .unwrap()
+            .remove(0)
+            .1;
         assert_ne!(first, second);
         // 0.2.1 deletes this one at its start, so it must not be the way back.
-        assert_ne!(second, side(&exe, ".old"));
-        let mut found = kept_files(&exe);
+        assert_ne!(second, with_suffix(&exe, ".old"));
+        let mut found = previous_files(&exe);
         found.sort();
-        assert_eq!(found, [side(&exe, ".old"), first, second]);
+        assert_eq!(found, [with_suffix(&exe, ".old"), first, second]);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -510,18 +513,18 @@ mod tests {
         let dir = folder("held");
         let exe = dir.join("app");
         std::fs::write(&exe, "old").unwrap();
-        std::fs::write(side(&exe, ".new"), "new").unwrap();
-        let kept = swap(std::slice::from_ref(&exe)).unwrap();
+        std::fs::write(with_suffix(&exe, ".new"), "new").unwrap();
+        let replaced = replace_files(std::slice::from_ref(&exe)).unwrap();
         // Another window starts now and cleans up.
-        remove_unlocked(&kept_files(&exe));
-        roll_back(&kept).unwrap();
+        remove_unlocked(&previous_files(&exe));
+        roll_back(&replaced).unwrap();
         assert_eq!(std::fs::read(&exe).unwrap(), b"old");
-        drop(kept);
+        drop(replaced);
 
-        std::fs::write(side(&exe, ".new"), "new").unwrap();
-        drop(swap(std::slice::from_ref(&exe)).unwrap());
-        remove_unlocked(&kept_files(&exe));
-        assert!(kept_files(&exe).is_empty());
+        std::fs::write(with_suffix(&exe, ".new"), "new").unwrap();
+        drop(replace_files(std::slice::from_ref(&exe)).unwrap());
+        remove_unlocked(&previous_files(&exe));
+        assert!(previous_files(&exe).is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -557,7 +560,7 @@ mod tests {
         assert!(replace_from_tar_gz(b"not a tar.gz", &exe).is_err());
         assert_eq!(std::fs::read(&exe).unwrap(), b"old app");
         assert_eq!(std::fs::read(&cli).unwrap(), b"old cli");
-        assert!(!side(&exe, ".new").exists());
+        assert!(!with_suffix(&exe, ".new").exists());
         std::fs::remove_dir_all(&dir).ok();
     }
 

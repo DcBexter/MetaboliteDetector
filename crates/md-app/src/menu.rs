@@ -164,7 +164,8 @@ impl App {
         ));
         ui.separator();
         egui::Grid::new("about").num_columns(2).show(ui, |ui| {
-            let licences = format!("{REPO}/releases/download/v{VERSION}/THIRD-PARTY-LICENSES.txt");
+            let licences_url =
+                format!("{REPO}/releases/download/v{VERSION}/THIRD-PARTY-LICENSES.txt");
             for (what, text, url) in [
                 (
                     t("Developed by", "Entwickelt von"),
@@ -184,7 +185,7 @@ impl App {
                 (
                     t("Libraries", "Bibliotheken"),
                     t("Download licence texts", "Lizenztexte herunterladen"),
-                    licences,
+                    licences_url,
                 ),
             ] {
                 ui.label(what);

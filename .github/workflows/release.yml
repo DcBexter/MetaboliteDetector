@@ -37,28 +37,29 @@ jobs:
       - run: cargo build --release --locked -p metabolite-detector -p md-cli
         env:
           RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
-      # MSI versions must be numeric: v0.1.0-rc1 installs as 0.1.0, PR builds as 0.0.0.
-      - name: Version
+      - name: Version and release notes
         shell: bash
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then v=${GITHUB_REF_NAME#v}; else v=0.0.0; fi
-          # The binaries report the Cargo version and the updater compares it, rc suffix included,
-          # so a tag must match it exactly (CONTRIBUTING: bump, then tag).
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version=${GITHUB_REF_NAME#v}; else version=0.0.0; fi
+          mkdir -p dist
+          awk -v heading="## $version" '$0 == heading { in_entry = 1; next } /^## / { in_entry = 0 } in_entry' \
+            CHANGELOG.md > dist/NOTES.md
           if [ "$GITHUB_REF_TYPE" = tag ]; then
-            cargo_v=$(cargo metadata --format-version 1 --no-deps --locked \
+            # The binaries report the Cargo version and the updater compares it, rc suffix included,
+            # so a tag must match it exactly (CONTRIBUTING: bump, then tag).
+            cargo_version=$(cargo metadata --format-version 1 --no-deps --locked \
               | jq -r '.packages[] | select(.name == "md-cli") | .version')
-            if [ "$v" != "$cargo_v" ]; then
-              echo "::error::Tag $GITHUB_REF_NAME does not match Cargo version $cargo_v"; exit 1
+            if [ "$version" != "$cargo_version" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match Cargo version $cargo_version"; exit 1
+            fi
+            # Users see these notes on the release page and in the app, so a tag needs an entry.
+            if ! grep -q '[^[:space:]]' dist/NOTES.md; then
+              echo "::error::CHANGELOG.md has no entry \"## $version\""; exit 1
             fi
           fi
-          # Users see these notes on the release page and in the app, so a tag needs an entry.
-          mkdir -p dist
-          awk -v h="## $v" '$0 == h { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > dist/NOTES.md
-          if [ "$GITHUB_REF_TYPE" = tag ] && ! grep -q '[^[:space:]]' dist/NOTES.md; then
-            echo "::error::CHANGELOG.md has no entry \"## $v\""; exit 1
-          fi
-          echo "VERSION=$v" >> "$GITHUB_ENV"
-          echo "MSI_VERSION=${v%%-*}" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          # MSI versions must be numeric: v0.1.0-rc1 installs as 0.1.0, PR builds as 0.0.0.
+          echo "MSI_VERSION=${version%%-*}" >> "$GITHUB_ENV"
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -85,14 +86,14 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           foreach ($msi in 'newer.msi', "dist/MetaboliteDetector-$env:VERSION-windows-x64.msi") {
-            $path = (Resolve-Path $msi).Path
-            $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$path`" /qn /norestart"
-            if ($p.ExitCode) { throw "$msi ended with $($p.ExitCode)" }
+            $msiPath = (Resolve-Path $msi).Path
+            $msiexec = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$msiPath`" /qn /norestart"
+            if ($msiexec.ExitCode) { throw "$msi ended with $($msiexec.ExitCode)" }
           }
-          $keys = 'HKCU:', 'HKLM:' | ForEach-Object { "$_\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" }
-          $found = @(Get-ItemProperty $keys -ErrorAction Ignore | Where-Object DisplayName -eq 'MetaboliteDetector')
-          $found | Format-List DisplayName, DisplayVersion
-          if ($found.Count -ne 1 -or $found[0].DisplayVersion -ne $env:MSI_VERSION) { throw 'not replaced' }
+          $uninstallKeys = 'HKCU:', 'HKLM:' | ForEach-Object { "$_\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" }
+          $installed = @(Get-ItemProperty $uninstallKeys -ErrorAction Ignore | Where-Object DisplayName -eq 'MetaboliteDetector')
+          $installed | Format-List DisplayName, DisplayVersion
+          if ($installed.Count -ne 1 -or $installed[0].DisplayVersion -ne $env:MSI_VERSION) { throw 'The MSI did not replace the newer version' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}

@@ -17,9 +17,11 @@ use release::{Config, Kind, Release};
 const RELEASES_PAGE: &str = "https://github.com/DcBexter/MetaboliteDetector/releases";
 
 /// GitHub's last answer, next to `update.txt`.
-const CACHE: &str = "releases.json";
+const CACHE_FILE: &str = "releases.json";
 
+#[derive(Default)]
 enum State {
+    #[default]
     Idle,
     /// `manual` checks report their errors; the automatic one stays silent.
     Checking {
@@ -31,26 +33,15 @@ enum State {
     Failed(Msg),
 }
 
+#[derive(Default)]
 pub struct Updater {
     pub open: bool,
     config: Config,
     /// `update.txt` in the user config dir; `None` until `start` (tests) or without one.
-    path: Option<PathBuf>,
+    config_path: Option<PathBuf>,
     state: State,
     /// What the last check found, newest first.
     releases: Vec<Release>,
-}
-
-impl Default for Updater {
-    fn default() -> Self {
-        Self {
-            open: false,
-            config: Config::default(),
-            path: None,
-            state: State::Idle,
-            releases: Vec::new(),
-        }
-    }
 }
 
 fn current() -> Version {
@@ -78,15 +69,16 @@ fn install_kind(exe: &Path) -> Option<Kind> {
 }
 
 impl Updater {
-    /// At start: loads the settings and the update found last, removes the files an update replaced, runs the check if it is due.
+    /// At start: loads the settings and the releases found last, removes the files an update
+    /// replaced, runs the check if it is due.
     pub fn start(&mut self, ctx: &egui::Context) {
-        self.path = config_path();
-        if let Some(p) = &self.path {
+        self.config_path = config_path();
+        if let Some(p) = &self.config_path {
             self.config = Config::read(p);
-            self.recall(&p.with_file_name(CACHE));
+            self.recall(&p.with_file_name(CACHE_FILE));
         }
         if let Ok(exe) = std::env::current_exe() {
-            install::remove_old(&exe);
+            install::remove_previous(&exe);
         }
         // Debug builds never check on their own, so `cargo run` stays offline.
         if !cfg!(debug_assertions) && self.config.due(now()) {
@@ -96,13 +88,13 @@ impl Updater {
 
     /// Brings back what the last check found, so a known update shows at once and also offline.
     fn recall(&mut self, cache: &Path) {
-        let known = std::fs::read_to_string(cache).unwrap_or_default();
-        self.releases = release::releases(&known).unwrap_or_default();
-        self.state = self.known();
+        let json = std::fs::read_to_string(cache).unwrap_or_default();
+        self.releases = release::parse_releases(&json).unwrap_or_default();
+        self.state = self.state_without_check();
     }
 
-    /// The state without a check of its own: an update found earlier stays on offer.
-    fn known(&self) -> State {
+    /// The state when no check has succeeded: an update found earlier stays on offer.
+    fn state_without_check(&self) -> State {
         match self.newer() {
             Some(_) => State::Checked,
             None => State::Idle,
@@ -115,7 +107,10 @@ impl Updater {
             State::Checking { manual: m, .. } => *m |= manual,
             State::Installing(..) => {}
             _ => {
-                let cache = self.path.as_ref().map(|p| p.with_file_name(CACHE));
+                let cache = self
+                    .config_path
+                    .as_ref()
+                    .map(|p| p.with_file_name(CACHE_FILE));
                 let rx = Job::spawn(ctx, move |_, _| install::check(cache.as_deref()));
                 self.state = State::Checking { rx, manual };
             }
@@ -123,15 +118,15 @@ impl Updater {
     }
 
     fn save(&self) {
-        if let Some(p) = &self.path {
+        if let Some(p) = &self.config_path {
             self.config.write(p);
         }
     }
 
-    /// Saves only what the check found, re-read from the file so another window's switch survives.
-    fn save_check(&mut self) {
+    /// Saves only the check time; the rest is re-read from the file so another window's switch survives.
+    fn save_last_check(&mut self) {
         // An unreadable file keeps the in-memory switch rather than the default.
-        if let Some(Ok(text)) = self.path.as_ref().map(std::fs::read_to_string) {
+        if let Some(Ok(text)) = self.config_path.as_ref().map(std::fs::read_to_string) {
             self.config = Config::parse(&text);
         }
         self.config.last_check = now();
@@ -143,7 +138,7 @@ impl Updater {
         self.releases.first().filter(|r| r.version > current())
     }
 
-    /// In the menu bar, only while an update waits: the notice of the check at start.
+    /// The menu bar button that opens the window, shown only while a newer version is known.
     pub fn notice(&mut self, ui: &mut egui::Ui) {
         let Some(version) = self.newer().map(|r| r.version.to_string()) else {
             return;
@@ -161,6 +156,10 @@ impl Updater {
             .clicked()
         {
             self.open = true;
+            // After a failed install the update is on offer again.
+            if matches!(self.state, State::Failed(_)) {
+                self.state = self.state_without_check();
+            }
         }
     }
 
@@ -188,7 +187,7 @@ impl Updater {
         }
     }
 
-    /// The switch in the About window.
+    /// The switch for the check at start, shown in the About window.
     pub fn auto_switch(&mut self, ui: &mut egui::Ui) {
         if ui
             .checkbox(
@@ -219,11 +218,11 @@ impl Updater {
                 self.state = match result.and_then(|r| r) {
                     Ok(found) => {
                         self.releases = found;
-                        self.save_check();
+                        self.save_last_check();
                         State::Checked
                     }
                     Err(e) if manual => State::Failed(e),
-                    Err(_) => self.known(),
+                    Err(_) => self.state_without_check(),
                 };
             }
             State::Installing(_, rx) => {
@@ -278,16 +277,9 @@ impl Updater {
                         "Dies ist die neueste Version.",
                     ));
                 }
-                Some(r) => {
-                    let mut later = false;
-                    available(
-                        ui,
-                        r,
-                        &self.releases,
-                        target.is_some(),
-                        &mut chosen,
-                        &mut later,
-                    );
+                Some(update) => {
+                    let can_install = target.is_some();
+                    let later = offer(ui, update, &self.releases, can_install, &mut chosen);
                     self.open &= !later;
                 }
             },
@@ -321,7 +313,7 @@ impl Updater {
         }
     }
 
-    /// An update over two versions is waiting and other versions are listed.
+    /// The open window with two newer versions and the running one in the list.
     #[cfg(test)]
     pub fn demo() -> Self {
         let notes = include_str!("../../../CHANGELOG.md").split("\n## ").nth(1);
@@ -344,19 +336,18 @@ impl Updater {
     }
 }
 
-/// The newer release `r` with its buttons and what changed since the running version.
-fn available(
+/// Offers `update` with what changed since the running version; `true` when "Later" was clicked.
+fn offer(
     ui: &mut egui::Ui,
-    r: &Release,
+    update: &Release,
     releases: &[Release],
-    installs: bool,
+    can_install: bool,
     chosen: &mut Option<Release>,
-    later: &mut bool,
-) {
+) -> bool {
     ui.strong(tf!(
         "Version {} is available.",
         "Version {} ist verfügbar.",
-        r.version
+        update.version
     ));
     changes(ui, releases);
     ui.label(t(
@@ -365,14 +356,14 @@ fn available(
         "Die Installation lädt die Version herunter, prüft ihre Prüfsumme und \
          startet MetaboliteDetector neu. Nicht gespeicherte Ergebnisse gehen verloren.",
     ));
-    ui.horizontal(|ui| {
+    let later = ui.horizontal(|ui| {
         let install = egui::Button::new(t("Install now", "Jetzt installieren"));
-        if ui.add_enabled(installs, install).clicked() {
-            *chosen = Some(r.clone());
+        if ui.add_enabled(can_install, install).clicked() {
+            *chosen = Some(update.clone());
         }
-        *later = ui.button(t("Later", "Später")).clicked();
+        ui.button(t("Later", "Später")).clicked()
     });
-    if !installs {
+    if !can_install {
         ui.label(if cfg!(debug_assertions) {
             t(
                 "This is a debug build: install the release by hand.",
@@ -386,17 +377,12 @@ fn available(
             )
         });
     }
+    later.inner
 }
 
 /// The notes of every version above the running one, newest first, in a small scrolling box.
 fn changes(ui: &mut egui::Ui, releases: &[Release]) {
     let current = current();
-    let newer: Vec<_> = (releases.iter())
-        .filter(|r| r.version > current && !r.notes.trim().is_empty())
-        .collect();
-    if newer.is_empty() {
-        return;
-    }
     ui.label(t("What's new:", "Das ist neu:"));
     egui::Frame::group(ui.style()).show(ui, |ui| {
         egui::ScrollArea::vertical()
@@ -404,7 +390,7 @@ fn changes(ui: &mut egui::Ui, releases: &[Release]) {
             .max_height(150.0)
             .auto_shrink([false, true])
             .show(ui, |ui| {
-                for r in newer {
+                for r in releases.iter().filter(|r| r.version > current) {
                     ui.hyperlink_to(tf!("Version {}", "Version {}", r.version), &r.page);
                     notes::show(ui, &r.notes);
                 }
@@ -426,25 +412,29 @@ fn other_versions(
             ui.label(t(
                 "If a new version causes trouble, go back to an earlier one here. \
                  Unsaved results are lost.",
-                "Falls eine neue Version Probleme macht, lässt sich hier eine frühere installieren. \
-                 Nicht gespeicherte Ergebnisse gehen verloren.",
+                "Falls eine neue Version Probleme macht, lässt sich hier eine frühere \
+                 installieren. Nicht gespeicherte Ergebnisse gehen verloren.",
             ));
             let current = current();
-            let list = egui::ScrollArea::vertical().id_salt("versions").max_height(120.0);
-            list.show(ui, |ui| egui::Grid::new("versions").num_columns(3).show(ui, |ui| {
-                for r in releases {
-                    ui.hyperlink_to(r.version.to_string(), &r.page);
-                    ui.label(&r.date);
-                    if r.version == current {
-                        ui.label(t("installed", "installiert"));
-                    } else if kind.is_some_and(|k| r.installs_over(k, &current))
-                        && ui.button(t("Install", "Installieren")).clicked()
-                    {
-                        *chosen = Some(r.clone());
+            let list = egui::ScrollArea::vertical()
+                .id_salt("versions")
+                .max_height(120.0);
+            list.show(ui, |ui| {
+                egui::Grid::new("versions").num_columns(3).show(ui, |ui| {
+                    for r in releases {
+                        ui.hyperlink_to(r.version.to_string(), &r.page);
+                        ui.label(&r.date);
+                        if r.version == current {
+                            ui.label(t("installed", "installiert"));
+                        } else if kind.is_some_and(|k| r.installs_over(k, &current))
+                            && ui.button(t("Install", "Installieren")).clicked()
+                        {
+                            *chosen = Some(r.clone());
+                        }
+                        ui.end_row();
                     }
-                    ui.end_row();
-                }
-            }));
+                })
+            });
         });
 }
 
@@ -465,10 +455,10 @@ mod tests {
             updater
         };
         let known = recall("99.0.0");
-        assert!(known.newer().is_some() && matches!(known.known(), State::Checked));
+        assert!(known.newer().is_some() && matches!(known.state, State::Checked));
         // Installed by now.
         let done = recall(env!("CARGO_PKG_VERSION"));
-        assert!(done.newer().is_none() && matches!(done.known(), State::Idle));
+        assert!(done.newer().is_none() && matches!(done.state, State::Idle));
         std::fs::remove_file(&cache).ok();
         let mut none = Updater::default();
         none.recall(&cache);

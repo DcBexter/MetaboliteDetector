@@ -26,19 +26,19 @@ pub struct Release {
 impl Release {
     /// Whether this release can be installed over the running version `current`.
     pub fn installs_over(&self, kind: Kind, current: &Version) -> bool {
-        let name = asset_name(kind, &self.version);
-        // An older MSI refuses to replace a newer version before 0.2.2, whose pre-releases allow it too.
         let v = &self.version;
+        // MSIs before 0.2.2 refuse to replace a newer version; the pre-releases of 0.2.2 already do it.
         let allowed = !matches!(kind, Kind::Msi { .. })
             || v > current
             || (v.major, v.minor, v.patch) >= (0, 2, 2);
-        allowed && self.assets.iter().any(|(n, _)| *n == name)
+        let asset = asset_name(kind, v);
+        allowed && self.assets.iter().any(|(name, _)| *name == asset)
     }
 }
 
 /// All releases in the GitHub releases JSON, newest first; drafts are skipped, pre-releases count
 /// (every release so far is one).
-pub fn releases(json: &str) -> Result<Vec<Release>, Msg> {
+pub fn parse_releases(json: &str) -> Result<Vec<Release>, Msg> {
     let list: Value = serde_json::from_str(json).map_err(|e| {
         msg!(
             "Unreadable release list: {e}",
@@ -53,14 +53,14 @@ pub fn releases(json: &str) -> Result<Vec<Release>, Msg> {
     })?;
     let mut all: Vec<Release> = (list.iter())
         .filter(|r| r["draft"].as_bool() == Some(false))
-        .filter_map(release)
+        .filter_map(parse_release)
         .collect();
     all.sort_by(|a, b| b.version.cmp(&a.version));
     Ok(all)
 }
 
 /// One entry of the list; `None` for a tag that is not `vX.Y.Z[-pre]`.
-fn release(r: &Value) -> Option<Release> {
+fn parse_release(r: &Value) -> Option<Release> {
     let tag = r["tag_name"].as_str()?;
     let version = Version::parse(tag.strip_prefix('v').unwrap_or(tag)).ok()?;
     let assets = (r["assets"].as_array()?.iter())
@@ -249,7 +249,7 @@ mod tests {
 
     #[test]
     fn drafts_are_skipped_and_pre_releases_count() {
-        let all = releases(RELEASES).unwrap();
+        let all = parse_releases(RELEASES).unwrap();
         let versions: Vec<_> = all.iter().map(|r| r.version.to_string()).collect();
         assert_eq!(versions, ["0.2.0-rc1", "0.1.2", "0.1.1"]);
         let r = &all[0];
@@ -268,9 +268,9 @@ mod tests {
 
     #[test]
     fn unexpected_answers_are_errors() {
-        assert_eq!(releases("[]").unwrap(), []);
-        assert!(releases("{\"message\": \"rate limit\"}").is_err());
-        assert!(releases("<html>").is_err());
+        assert_eq!(parse_releases("[]").unwrap(), []);
+        assert!(parse_releases("{\"message\": \"rate limit\"}").is_err());
+        assert!(parse_releases("<html>").is_err());
     }
 
     #[test]

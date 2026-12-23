@@ -2097,14 +2097,14 @@ dependencies = [
 
 [[package]]
 name = "md-cli"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "md-core",
 ]
 
 [[package]]
 name = "md-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "flate2",
  "nalgebra",
@@ -2140,7 +2140,7 @@ dependencies = [
 
 [[package]]
 name = "metabolite-detector"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "base64",
  "eframe",

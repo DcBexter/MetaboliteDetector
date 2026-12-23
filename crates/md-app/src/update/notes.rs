@@ -1,4 +1,4 @@
-//! Shows release notes, the simple Markdown of `CHANGELOG.md`, in a small scrolling box.
+//! Draws release notes, the simple Markdown of `CHANGELOG.md`.
 
 use eframe::egui::{self, text::LayoutJob};
 
