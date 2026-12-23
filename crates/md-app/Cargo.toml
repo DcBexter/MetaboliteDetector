@@ -26,6 +26,14 @@ ureq.workspace = true
 [target.'cfg(windows)'.dependencies]
 base64.workspace = true
 
+# The icon and the name in the exe file.
+[target.'cfg(windows)'.build-dependencies]
+winresource.workspace = true
+
+[package.metadata.winresource]
+ProductName = "MetaboliteDetector"
+FileDescription = "MetaboliteDetector"
+
 [lints]
 workspace = true
 

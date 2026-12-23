@@ -11,6 +11,9 @@
          versions too: vX.Y.Z-rc1 and vX.Y.Z are both X.Y.Z, and one replaces the other. -->
     <MajorUpgrade AllowDowngrades="yes" />
     <MediaTemplate EmbedCab="yes" />
+    <!-- The icon in the list of installed apps; the shortcuts show the one in the exe. -->
+    <Icon Id="AppIcon" SourceFile="assets\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="MetaboliteDetector" />
