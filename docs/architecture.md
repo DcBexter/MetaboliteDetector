@@ -88,7 +88,7 @@ crates/md-app/          egui desktop app (binary `metabolite-detector`), drawing
   src/library_editor/add.rs  its "Add component" and "Copy RTs" dialogs (#80)
   src/batch.rs          batch quantification window and result table
   src/statistics.rs     biomarker statistics window: two-group table, box plots, PCA plots
-  src/style.rs          app-wide look egui lacks (symbol font fallback, solid scroll bars, window margin); rules in DESIGN.md
+  src/style.rs          app-wide look egui lacks (symbol font fallback, solid scroll bars, window margin, single-line text at the top, table cell padding); rules in DESIGN.md
   src/ui_tests.rs       glyph check for UI strings; ignored headless screenshot test (docs/ui-quality.md)
 crates/md-cli/          headless batch quantification (binary `md-cli`), depends on `md-core` only
   src/main.rs           options, settings/library/calibration loading, CSV output

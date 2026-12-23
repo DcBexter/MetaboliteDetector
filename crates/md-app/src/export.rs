@@ -94,7 +94,7 @@ pub(crate) fn write_png(
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);
         let mut enc = enc.write_header()?;
-        let bytes: Vec<u8> = img.pixels.iter().flat_map(|p| p.to_array()).collect();
+        let bytes: Vec<u8> = img.pixels().iter().flat_map(|p| p.to_array()).collect();
         enc.write_image_data(&bytes)?;
         enc.finish().map_err(Into::into)
     })

@@ -130,7 +130,7 @@ impl Results {
         ui.horizontal_wrapped(|ui| {
             let label = ui.label(t("Find substance", "Substanz suchen"));
             ui.add(
-                egui::TextEdit::singleline(&mut self.filter).hint_text(match lib {
+                crate::style::line_edit(&mut self.filter).hint_text(match lib {
                     Some(_) => t(
                         "Name in the list and the library",
                         "Name in der Liste und der Bibliothek",
@@ -414,6 +414,8 @@ fn table(
         let mut t = TableBuilder::new(ui)
             .id_salt("results table")
             .striped(true)
+            .cell_margin(crate::style::TABLE_CELL_MARGIN)
+            .edge_margin(false)
             .sense(egui::Sense::click())
             .resizable(true);
         if let Some(row) = scroll {

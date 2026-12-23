@@ -17,3 +17,19 @@ pub fn apply(ctx: &egui::Context) {
     }
     ctx.set_fonts(fonts);
 }
+
+/// Cell padding of the app's `TableBuilder`s. egui_extras 0.38 pads cells by `TableStyle::cell_margin`
+/// (4 by 2) and puts the outer margins inside the table; before that cells were spaced by
+/// `item_spacing` (8 by 3) with the first and last cell flush. These values keep that layout, together
+/// with `edge_margin(false)`.
+pub const TABLE_CELL_MARGIN: egui::Margin = egui::Margin {
+    left: 4,
+    right: 4,
+    top: 1,
+    bottom: 2,
+};
+
+/// Single-line text field with the text at the top, as before egui 0.38 (which centres it).
+pub fn line_edit(text: &mut dyn egui::TextBuffer) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text).align(egui::Align2::LEFT_TOP)
+}

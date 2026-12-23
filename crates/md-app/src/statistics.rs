@@ -309,6 +309,8 @@ fn biomarker_table(
                 .id_salt("biomarker table")
                 .vscroll(false)
                 .striped(true)
+                .cell_margin(crate::style::TABLE_CELL_MARGIN)
+                .edge_margin(false)
                 .sense(egui::Sense::click())
                 .column(Column::auto().at_least(160.0))
                 .columns(Column::auto().at_least(60.0), 9)
@@ -606,11 +608,11 @@ impl Statistics {
                     egui::ComboBox::from_label(axis)
                         .selected_text(format!("PC{}", *c + 1))
                         .show_ui(ui, |ui| {
-                            for i in 0..k {
+                            for (i, proportion) in p.proportion.iter().enumerate() {
                                 ui.selectable_value(
                                     c,
                                     i,
-                                    format!("PC{} ({:.1} %)", i + 1, 100.0 * p.proportion[i]),
+                                    format!("PC{} ({:.1} %)", i + 1, 100.0 * proportion),
                                 );
                             }
                         });

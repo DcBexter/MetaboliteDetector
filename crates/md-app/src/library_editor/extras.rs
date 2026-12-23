@@ -141,7 +141,7 @@ fn fragment_row(
         changed = false;
     }
     let error = formula_error(&c.formulas[i].2);
-    let mut edit = egui::TextEdit::singleline(&mut c.formulas[i].2);
+    let mut edit = crate::style::line_edit(&mut c.formulas[i].2);
     if error.is_some() {
         edit = edit.text_color(ui.visuals().error_fg_color);
     }
@@ -211,7 +211,7 @@ pub fn mid_fragments(ui: &mut egui::Ui, c: &mut LibraryCompound, new: &mut NewFr
         ui.add(egui::DragValue::new(&mut new.begin).prefix(t("start ", "Start ")));
         ui.add(egui::DragValue::new(&mut new.end).prefix(t("end ", "Ende ")));
         ui.add(
-            egui::TextEdit::singleline(&mut new.formula)
+            crate::style::line_edit(&mut new.formula)
                 .desired_width(FORMULA_WIDTH)
                 .hint_text("C7H20NSi2"),
         );

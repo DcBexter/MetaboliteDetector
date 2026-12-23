@@ -373,7 +373,7 @@ fn manual_groups_row(
                         let mut text = manual.get(&key).cloned().unwrap_or_default();
                         ui.horizontal(|ui| {
                             let label = ui.label(name.as_ref());
-                            let edit = egui::TextEdit::singleline(&mut text)
+                            let edit = crate::style::line_edit(&mut text)
                                 .desired_width(100.0)
                                 .hint_text(hint_text(
                                     table.get(&run_key(&name)),
@@ -624,7 +624,7 @@ impl Batch {
                     "Gruppe = erste Erfassungsgruppe, sonst der ganze Treffer. Eine Datei ohne Treffer \
                      ist eine eigene Gruppe und besteht so jeden Reproduzierbarkeitsfilter. Leer: eine Gruppe.",
                 ),
-                egui::TextEdit::singleline(&mut s.replicates)
+                crate::style::line_edit(&mut s.replicates)
                     .hint_text(lang::t(r"e.g. ^(.+)_\d+\.cdf$", r"z. B. ^(.+)_\d+\.cdf$")),
             );
             samples_row(
@@ -1496,7 +1496,7 @@ fn view_controls(
         }
         if v.mode == Mode::Groups {
             let blank = ui.label(lang::t("Blank group", "Blindwertgruppe"));
-            ui.add(egui::TextEdit::singleline(&mut v.blanks).desired_width(80.0))
+            ui.add(crate::style::line_edit(&mut v.blanks).desired_width(80.0))
                 .labelled_by(blank.id)
                 .on_hover_text(lang::t(
                     "Replicate group of the blank runs; every other group gets a p-value against it.",
@@ -1738,6 +1738,8 @@ fn table_view(
                 .id_salt("batch table")
                 .vscroll(false)
                 .striped(true)
+                .cell_margin(crate::style::TABLE_CELL_MARGIN)
+                .edge_margin(false)
                 .column(Column::exact(28.0))
                 .column(Column::auto().at_least(160.0))
                 .columns(Column::auto(), 2)
@@ -1850,7 +1852,7 @@ fn norm_controls(ui: &mut egui::Ui, n: &mut Norm, t: &Table) {
                     "Pool runs are the replicate group",
                     "Pool-Läufe sind die Replikatgruppe",
                 ));
-                ui.add(egui::TextEdit::singleline(&mut n.pool_group).desired_width(80.0))
+                ui.add(crate::style::line_edit(&mut n.pool_group).desired_width(80.0))
                     .labelled_by(group.id);
                 let nearest = ui.add(egui::DragValue::new(&mut n.pool_nearest).range(1..=99));
                 let label = ui.label(lang::t("nearest pool runs", "nächste Pool-Läufe"));

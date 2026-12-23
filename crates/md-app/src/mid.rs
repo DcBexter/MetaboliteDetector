@@ -438,7 +438,7 @@ impl MidWindow {
             });
             ui.end_row();
             let label = ui.label(t("Tracer element", "Tracer-Element"));
-            ui.add(egui::TextEdit::singleline(&mut self.tracer).desired_width(40.0))
+            ui.add(crate::style::line_edit(&mut self.tracer).desired_width(40.0))
                 .labelled_by(label.id);
             ui.end_row();
         });

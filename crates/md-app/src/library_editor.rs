@@ -364,7 +364,7 @@ impl LibraryEditor {
             }
         });
         ui.add(
-            egui::TextEdit::singleline(&mut self.filter)
+            crate::style::line_edit(&mut self.filter)
                 .hint_text(t("Filter by name", "Nach Name filtern"))
                 .desired_width(f32::INFINITY),
         );
@@ -456,7 +456,7 @@ impl LibraryEditor {
                 ui.horizontal(|ui| {
                     if ui
                         .add(
-                            egui::TextEdit::singleline(&mut self.ions)
+                            crate::style::line_edit(&mut self.ions)
                                 .hint_text(t("e.g. 174 248", "z. B. 174 248")),
                         )
                         .changed()
@@ -580,7 +580,7 @@ fn other_features(ui: &mut egui::Ui, c: &mut LibraryCompound, new_key: &mut Stri
         }
     });
     ui.horizontal(|ui| {
-        ui.add(egui::TextEdit::singleline(new_key).hint_text(t("Key", "Schlüssel")));
+        ui.add(crate::style::line_edit(new_key).hint_text(t("Key", "Schlüssel")));
         let key = new_key.trim().to_uppercase();
         if ui
             .add_enabled(
@@ -611,7 +611,7 @@ fn feature_field(
     let edit = if multiline {
         egui::TextEdit::multiline(&mut value).desired_rows(3)
     } else {
-        egui::TextEdit::singleline(&mut value)
+        crate::style::line_edit(&mut value)
     };
     let changed = ui.add(edit.hint_text(hint)).labelled_by(name).changed();
     if changed {
