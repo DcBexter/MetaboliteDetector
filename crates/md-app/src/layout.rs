@@ -168,7 +168,8 @@ mod tests {
             app.batch.open,
             app.isotopes.open,
         ) = (true, true, true, true);
-        (app.editor.open, app.view.info_open, app.updater.open) = (true, true, true);
+        (app.editor.open, app.view.info_open, app.about_open) = (true, true, true);
+        app.updater = update::Updater::demo();
         app.tof = crate::tof_calibration::TofWindow::demo();
         (app.statistics.open, app.mid.open) = (true, true);
         app.export_all.open = true;

@@ -969,12 +969,15 @@ meaning and default); non-empty old range lists are not decoded. `rc_lib_file`, 
 
 ## Updates
 
-`crates/md-app/src/update.rs` (Help menu, #235): `update/release.rs` holds the pure parts (newest
-non-draft release above the running version from the GitHub releases JSON, `SHA256SUMS.txt` lookup,
-asset name per install kind, install kind from the exe path, `update.txt` settings), `update/install.rs`
-the network and file work. Release builds check at start when enabled and the last check is a day old;
-debug builds never check on their own and never install. Settings: `update.txt` (`auto=1`,
-`last_check=<unix s>`) in `%APPDATA%\MetaboliteDetector` or `$XDG_CONFIG_HOME/metabolite-detector` (else `~/.config/metabolite-detector`).
+`crates/md-app/src/update.rs` (Help menu, #235): `update/release.rs` holds the pure parts (all
+non-draft releases from the GitHub releases JSON, which of them can replace the running version, `SHA256SUMS.txt` lookup,
+asset name per install kind, install kind from the exe path, `update.txt` settings), `update/notes.rs`
+draws the Markdown notes of a release, `update/install.rs` does the network and file work. The window shows the
+notes of every version above the running one. Release builds check at start when enabled and the last check is at
+least 6 hours old; debug builds never check on their own and never install. Settings: `update.txt` (`auto=1`,
+`last_check=<unix s>`) in `%APPDATA%\MetaboliteDetector` or `$XDG_CONFIG_HOME/metabolite-detector` (else
+`~/.config/metabolite-detector`). GitHub's last answer stays next to it as `releases.json`, so a known update
+shows at every start, also offline, until it is installed.
 
 After the click the app downloads `SHA256SUMS.txt` and the one asset named for its platform and version
 over HTTPS, and installs nothing unless the SHA-256 matches:
@@ -982,10 +985,17 @@ over HTTPS, and installs nothing unless the SHA-256 matches:
 - MSI (exe in `%LocalAppData%\Programs\MetaboliteDetector` or, with `ALLUSERS=1`, `%ProgramFiles%\MetaboliteDetector`):
   saved to a fresh temp dir; a hidden PowerShell (`-EncodedCommand`, paths as environment variables) waits for the
   app to exit, runs `msiexec /i … /passive /norestart`, removes the temp dir and starts the exe again.
-- Portable exe (anywhere else on Windows): written as `<exe>.new`, the running exe renamed to `<exe>.old`, the new
-  one moved in and started; the next start deletes `<exe>.old`.
+- Portable exe (anywhere else on Windows): written as `<exe>.new`, the running exe renamed to
+  `<exe>.previous-<number>`, the new one moved in and started; the new version deletes the kept files 10 s after
+  its start. The number is new for each update, so this clean-up cannot hit the files of the next update. The old
+  version locks the kept files until the new one runs, so another window does not delete them. They are not named
+  `.old`, because versions up to 0.2.1 delete `<exe>.old` as soon as they start, too early for a way back.
 - Linux tar.gz: `metabolite-detector` (the running exe) and `md-cli` next to it, if present, are written as
-  `<file>.new` with the mode of the file it replaces and renamed over the originals only once all are written.
+  `<file>.new` with the mode of the file it replaces and swapped in like the portable exe only once all are written.
+
+If the new portable or Linux version does not start or ends with an error within 3 s, the previous files come back.
+An earlier version can be installed too; MSIs allow that from 0.2.2 on (`AllowDowngrades`), so older ones are not offered
+to an MSI installation. `scripts/third_party_licenses.py` writes the licence texts the About window links to.
 
 ## Build and test
 

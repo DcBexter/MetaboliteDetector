@@ -9,19 +9,36 @@ use sha2::{Digest, Sha256};
 
 use crate::lang::{Msg, msg};
 
-/// A published release newer than the running app.
+/// A published release.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
     pub version: Version,
-    /// Release page on GitHub, for the notes and a manual download.
+    /// Day of publication, `YYYY-MM-DD`.
+    pub date: String,
+    /// What changed, in Markdown.
+    pub notes: String,
+    /// Release page on GitHub, for a manual download.
     pub page: String,
     /// (file name, download URL) of every asset.
     pub assets: Vec<(String, String)>,
 }
 
-/// The newest release above `current` in the GitHub releases JSON; drafts are skipped,
-/// pre-releases count (every release so far is one).
-pub fn newest(json: &str, current: &Version) -> Result<Option<Release>, Msg> {
+impl Release {
+    /// Whether this release can be installed over the running version `current`.
+    pub fn installs_over(&self, kind: Kind, current: &Version) -> bool {
+        let v = &self.version;
+        // MSIs before 0.2.2 refuse to replace a newer version; the pre-releases of 0.2.2 already do it.
+        let allowed = !matches!(kind, Kind::Msi { .. })
+            || v > current
+            || (v.major, v.minor, v.patch) >= (0, 2, 2);
+        let asset = asset_name(kind, v);
+        allowed && self.assets.iter().any(|(name, _)| *name == asset)
+    }
+}
+
+/// All releases in the GitHub releases JSON, newest first; drafts are skipped, pre-releases count
+/// (every release so far is one).
+pub fn parse_releases(json: &str) -> Result<Vec<Release>, Msg> {
     let list: Value = serde_json::from_str(json).map_err(|e| {
         msg!(
             "Unreadable release list: {e}",
@@ -34,16 +51,16 @@ pub fn newest(json: &str, current: &Version) -> Result<Option<Release>, Msg> {
             "Unerwartete Versionsliste von GitHub"
         )
     })?;
-    Ok(list
-        .iter()
+    let mut all: Vec<Release> = (list.iter())
         .filter(|r| r["draft"].as_bool() == Some(false))
-        .filter_map(release)
-        .filter(|r| r.version > *current)
-        .max_by(|a, b| a.version.cmp(&b.version)))
+        .filter_map(parse_release)
+        .collect();
+    all.sort_by(|a, b| b.version.cmp(&a.version));
+    Ok(all)
 }
 
 /// One entry of the list; `None` for a tag that is not `vX.Y.Z[-pre]`.
-fn release(r: &Value) -> Option<Release> {
+fn parse_release(r: &Value) -> Option<Release> {
     let tag = r["tag_name"].as_str()?;
     let version = Version::parse(tag.strip_prefix('v').unwrap_or(tag)).ok()?;
     let assets = (r["assets"].as_array()?.iter())
@@ -56,8 +73,11 @@ fn release(r: &Value) -> Option<Release> {
         })
         .collect();
     let page = r["html_url"].as_str()?.to_owned();
+    let date = r["published_at"].as_str().and_then(|d| d.get(..10));
     Some(Release {
         version,
+        date: date.unwrap_or_default().to_owned(),
+        notes: r["body"].as_str().unwrap_or_default().to_owned(),
         page,
         assets,
     })
@@ -143,7 +163,7 @@ pub fn kind(
 }
 
 /// Seconds between automatic checks.
-const DAY: u64 = 24 * 60 * 60;
+const INTERVAL: u64 = 6 * 60 * 60;
 
 /// Update settings, kept in `update.txt` as `key=value` lines.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -200,7 +220,7 @@ impl Config {
 
     /// Whether the automatic check runs now; a clock set back also counts as due.
     pub fn due(&self, now: u64) -> bool {
-        self.auto && (now < self.last_check || now - self.last_check >= DAY)
+        self.auto && (now < self.last_check || now - self.last_check >= INTERVAL)
     }
 }
 
@@ -217,6 +237,7 @@ mod tests {
          "html_url": "https://github.com/x/draft", "assets": []},
         {"tag_name": "v0.2.0-rc1", "draft": false, "prerelease": true,
          "html_url": "https://github.com/DcBexter/MetaboliteDetector/releases/tag/v0.2.0-rc1",
+         "published_at": "2026-10-21T09:40:33Z", "body": "- New",
          "assets": [{"name": "SHA256SUMS.txt", "browser_download_url": "https://example/sums"}]},
         {"tag_name": "v0.1.2", "draft": false, "prerelease": true,
          "html_url": "https://github.com/x/0.1.2", "assets": []},
@@ -227,9 +248,14 @@ mod tests {
     ]"#;
 
     #[test]
-    fn newest_skips_drafts_and_takes_pre_releases() {
-        let r = newest(RELEASES, &v("0.1.1")).unwrap().unwrap();
-        assert_eq!(r.version, v("0.2.0-rc1"));
+    fn drafts_are_skipped_and_pre_releases_count() {
+        let all = parse_releases(RELEASES).unwrap();
+        let versions: Vec<_> = all.iter().map(|r| r.version.to_string()).collect();
+        assert_eq!(versions, ["0.2.0-rc1", "0.1.2", "0.1.1"]);
+        let r = &all[0];
+        assert_eq!(r.date, "2026-10-21");
+        assert_eq!(r.notes, "- New");
+        assert_eq!((all[1].date.as_str(), all[1].notes.as_str()), ("", ""));
         assert!(r.page.ends_with("/tag/v0.2.0-rc1"));
         assert_eq!(
             r.assets,
@@ -241,11 +267,30 @@ mod tests {
     }
 
     #[test]
-    fn nothing_newer_is_none() {
-        assert_eq!(newest(RELEASES, &v("0.2.0")).unwrap(), None);
-        assert_eq!(newest("[]", &v("0.1.1")).unwrap(), None);
-        assert!(newest("{\"message\": \"rate limit\"}", &v("0.1.1")).is_err());
-        assert!(newest("<html>", &v("0.1.1")).is_err());
+    fn unexpected_answers_are_errors() {
+        assert_eq!(parse_releases("[]").unwrap(), []);
+        assert!(parse_releases("{\"message\": \"rate limit\"}").is_err());
+        assert!(parse_releases("<html>").is_err());
+    }
+
+    #[test]
+    fn an_older_msi_installs_only_if_it_allows_that() {
+        let release = |version: &str, kind| Release {
+            version: v(version),
+            date: String::new(),
+            notes: String::new(),
+            page: String::new(),
+            assets: vec![(asset_name(kind, &v(version)), "https://example/a".into())],
+        };
+        let msi = Kind::Msi { all_users: false };
+        let over = |version, kind, current| release(version, kind).installs_over(kind, &v(current));
+        assert!(over("0.2.1", msi, "0.2.0"));
+        assert!(!over("0.2.1", msi, "0.2.2"));
+        assert!(over("0.2.2", msi, "0.3.0"));
+        assert!(over("0.2.2-rc1", msi, "0.2.3"));
+        assert!(over("0.2.1", Kind::Portable, "0.2.2"));
+        // No file for this kind of installation.
+        assert!(!release("0.3.0", Kind::Linux).installs_over(msi, &v("0.2.2")));
     }
 
     #[test]
@@ -253,14 +298,6 @@ mod tests {
         assert!(v("0.1.2") > v("0.1.1"));
         assert!(v("0.2.0-rc1") > v("0.1.1"));
         assert!(v("0.2.0-rc1") < v("0.2.0"));
-        // Equal or older is no update.
-        let one = r#"[{"tag_name": "v0.1.1", "draft": false, "html_url": "u", "assets": []}]"#;
-        assert_eq!(newest(one, &v("0.1.1")).unwrap(), None);
-        assert_eq!(newest(one, &v("0.1.2")).unwrap(), None);
-        assert_eq!(
-            newest(one, &v("0.1.0")).unwrap().map(|r| r.version),
-            Some(v("0.1.1"))
-        );
     }
 
     const HASH_ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -369,15 +406,15 @@ mod tests {
     }
 
     #[test]
-    fn checks_at_most_daily_when_enabled() {
+    fn checks_at_most_every_six_hours_when_enabled() {
         let c = Config {
             auto: true,
             last_check: 1000,
         };
-        assert!(!c.due(1000 + DAY - 1));
-        assert!(c.due(1000 + DAY));
+        assert!(!c.due(1000 + INTERVAL - 1));
+        assert!(c.due(1000 + INTERVAL));
         assert!(c.due(10), "clock set back");
-        assert!(!Config { auto: false, ..c }.due(1000 + 2 * DAY));
+        assert!(!Config { auto: false, ..c }.due(1000 + 2 * INTERVAL));
         assert!(Config::default().due(1_760_000_000));
     }
 }

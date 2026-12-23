@@ -405,6 +405,7 @@ fn screenshots() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let shots = Shots { dir };
+    help_shots(&shots);
     let paths = runs();
 
     for (theme, tag) in [(egui::Theme::Dark, "dark"), (egui::Theme::Light, "light")] {
@@ -591,6 +592,24 @@ fn screenshots() {
     shots.save(&mut h, "17b-statistics-scrolled");
 }
 
+/// The Help menu, About and Updates with a newer version waiting.
+fn help_shots(shots: &Shots) {
+    for (theme, tag) in [(egui::Theme::Dark, "dark"), (egui::Theme::Light, "light")] {
+        let mut h = harness(theme);
+        h.state_mut().updater = crate::update::Updater::demo();
+        h.run_steps(3);
+        shots.save(&mut h, &format!("23-updates-{tag}"));
+        h.state_mut().updater.open = false;
+        h.state_mut().about_open = true;
+        h.run_steps(3);
+        shots.save(&mut h, &format!("24-about-{tag}"));
+        h.state_mut().about_open = false;
+        h.get_by_label("Help").click();
+        h.run_steps(3);
+        shots.save(&mut h, &format!("25-menu-help-{tag}"));
+    }
+}
+
 /// Guided mode: the Settings window with "Advanced" closed and one step of each flow.
 fn guided_shots(shots: &Shots, h: &mut Harness<'_, App>, tag: &str) {
     h.state_mut().guided.mode = Mode::Guided;
@@ -739,4 +758,16 @@ fn guided_mode_asks_folds_advanced_and_ends_in_the_expert_window() {
     h.get_by_label("Finish").click();
     h.run_steps(2);
     assert!(h.state().batch.open && !h.state().batch.saves_cmp());
+}
+
+/// The update window lists the changes of every version above the running one and of no other.
+#[test]
+fn updates_list_only_the_versions_above_the_running_one() {
+    let mut h = harness(egui::Theme::Dark);
+    h.state_mut().updater = crate::update::Updater::demo();
+    h.run_steps(3);
+    h.get_by_label("Version 99.0.0");
+    h.get_by_label("Version 98.0.0");
+    let running = concat!("Version ", env!("CARGO_PKG_VERSION"));
+    assert!(h.query_by_label(running).is_none());
 }
