@@ -972,9 +972,10 @@ meaning and default); non-empty old range lists are not decoded. `rc_lib_file`, 
 `crates/md-app/src/update.rs` (Help menu, #235): `update/release.rs` holds the pure parts (all
 non-draft releases from the GitHub releases JSON, which of them can replace the running version, `SHA256SUMS.txt` lookup,
 asset name per install kind, install kind from the exe path, `update.txt` settings), `update/notes.rs`
-draws the changes between the running and the newest version, `update/install.rs` the network and file work. Release builds check at start when enabled and the last check is 6 hours old or found an update;
+draws the changes between the running and the newest version, `update/install.rs` the network and file work. Release builds check at start when enabled and the last check is 6 hours old;
 debug builds never check on their own and never install. Settings: `update.txt` (`auto=1`,
-`last_check=<unix s>`, `pending=1` while an update waits) in `%APPDATA%\MetaboliteDetector` or `$XDG_CONFIG_HOME/metabolite-detector` (else `~/.config/metabolite-detector`).
+`last_check=<unix s>`) in `%APPDATA%\MetaboliteDetector` or `$XDG_CONFIG_HOME/metabolite-detector` (else `~/.config/metabolite-detector`). GitHub's last answer stays next to it
+as `releases.json`, so a known update shows at every start, also offline, until it is installed.
 
 After the click the app downloads `SHA256SUMS.txt` and the one asset named for its platform and version
 over HTTPS, and installs nothing unless the SHA-256 matches:

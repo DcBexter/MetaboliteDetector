@@ -63,11 +63,17 @@ fn get(agent: &ureq::Agent, url: &str, accept: &str) -> Result<Vec<u8>, Msg> {
         })
 }
 
-/// All published releases, newest first.
-pub fn check() -> Result<Vec<Release>, Msg> {
+/// All published releases, newest first. GitHub's answer is kept in `cache` for the next start.
+pub fn check(cache: Option<&Path>) -> Result<Vec<Release>, Msg> {
     let agent = agent(Duration::from_secs(30));
     let body = get(&agent, RELEASES_URL, "application/vnd.github+json")?;
-    release::releases(&String::from_utf8_lossy(&body))
+    let releases = release::releases(&String::from_utf8_lossy(&body))?;
+    // Best effort: without it the notice only comes back with the next check.
+    if let Some(cache) = cache {
+        std::fs::create_dir_all(cache.parent().unwrap_or(cache)).ok();
+        std::fs::write(cache, body).ok();
+    }
+    Ok(releases)
 }
 
 /// Downloads the asset for `kind`, checks it against the release's `SHA256SUMS.txt`, installs it
@@ -117,15 +123,29 @@ fn side(exe: &Path, suffix: &str) -> PathBuf {
 /// Removes the previous files an update kept. Not before the old version had time to see this one
 /// run and to exit: until then it may still need them back, and Windows locks its exe.
 pub fn remove_old(exe: &Path) {
-    let old = [exe.to_owned(), exe.with_file_name("md-cli")].map(|f| side(&f, ".old"));
-    if old.iter().any(|f| f.exists()) {
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(10));
-            for f in old {
+    remove_old_after(exe, Duration::from_secs(10));
+}
+
+fn remove_old_after(exe: &Path, delay: Duration) -> std::thread::JoinHandle<()> {
+    // The next update may replace them in the meantime, and it still needs its own.
+    let stamp = |f: &Path| {
+        let meta = std::fs::metadata(f).ok()?;
+        Some((meta.len(), meta.modified().ok()?))
+    };
+    let old = [exe.to_owned(), exe.with_file_name("md-cli")]
+        .map(|f| side(&f, ".old"))
+        .map(|f| (stamp(&f), f));
+    std::thread::spawn(move || {
+        if old.iter().all(|(kept, _)| kept.is_none()) {
+            return;
+        }
+        std::thread::sleep(delay);
+        for (kept, f) in old {
+            if kept.is_some() && kept == stamp(&f) {
                 std::fs::remove_file(f).ok();
             }
-        });
-    }
+        }
+    })
 }
 
 /// Starts the new version of `exe`. If it does not run, the previous `files` come back, so the user
@@ -167,34 +187,60 @@ fn try_start(exe: &Path, tries: u32, pause: Duration) -> Result<(), Msg> {
 }
 
 /// Puts `<file>.new` in the place of each file and keeps the previous one as `<file>.old`: Windows
-/// lets a running exe be renamed but not overwritten. On an error every file is as before.
+/// lets a running exe be renamed but not overwritten. On an error every file is as before, or the error
+/// names what could not be brought back.
 fn swap(files: &[PathBuf]) -> io::Result<()> {
     for (i, file) in files.iter().enumerate() {
         let (new, old) = (side(file, ".new"), side(file, ".old"));
         std::fs::remove_file(&old).ok();
         let swapped = std::fs::rename(file, &old).and_then(|()| {
-            std::fs::rename(&new, file).inspect_err(|_| {
-                std::fs::rename(&old, file).ok();
+            std::fs::rename(&new, file).map_err(|e| match std::fs::rename(&old, file) {
+                Ok(()) => e,
+                Err(back) => both(&e, &not_restored(file, &back)),
             })
         });
         if let Err(e) = swapped {
-            roll_back(&files[..i])?;
-            return Err(e);
+            return Err(match roll_back(&files[..i]) {
+                Ok(()) => e,
+                Err(back) => both(&e, &back),
+            });
         }
     }
     Ok(())
 }
 
-/// Brings back what [`swap`] kept.
+fn both(first: &io::Error, second: &io::Error) -> io::Error {
+    io::Error::new(first.kind(), format!("{first}; {second}"))
+}
+
+fn not_restored(file: &Path, e: &io::Error) -> io::Error {
+    io::Error::other(tf!(
+        "{} could not be brought back from {}: {e}",
+        "{} konnte nicht aus {} wiederhergestellt werden: {e}",
+        file.display(),
+        side(file, ".old").display()
+    ))
+}
+
+/// Brings back what [`swap`] kept, each file on its own: one that fails does not stop the others.
 fn roll_back(files: &[PathBuf]) -> io::Result<()> {
+    let mut result = Ok(());
     for file in files {
         let old = side(file, ".old");
         // Without a previous file the new one stays; a virus scanner may have removed that one.
-        std::fs::metadata(&old)?;
-        std::fs::remove_file(file).ok();
-        std::fs::rename(old, file)?;
+        let back = std::fs::metadata(&old).and_then(|_| {
+            std::fs::remove_file(file).ok();
+            std::fs::rename(&old, file)
+        });
+        if let Err(e) = back {
+            let e = not_restored(file, &e);
+            result = Err(match result {
+                Ok(()) => e,
+                Err(first) => both(&first, &e),
+            });
+        }
     }
-    Ok(())
+    result
 }
 
 /// Runs the MSI from a fresh temp dir through a hidden helper that waits for this app to exit,
@@ -408,6 +454,33 @@ mod tests {
         // Nothing kept: the file in place is not deleted.
         assert!(roll_back(&files).is_err());
         assert_eq!(read(&files[0]), "old");
+
+        // One missing backup is reported by name and does not keep the other file from coming back.
+        for f in &files {
+            std::fs::write(side(f, ".new"), "new").unwrap();
+        }
+        swap(&files).unwrap();
+        std::fs::remove_file(side(&files[0], ".old")).unwrap();
+        let error = roll_back(&files).unwrap_err().to_string();
+        assert!(error.contains("app.old") && !error.contains("md-cli.old"));
+        assert_eq!(files.each_ref().map(read), ["new", "old"]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn old_files_go_unless_the_next_update_replaced_them() {
+        let dir = folder("cleanup");
+        let exe = dir.join("app");
+        let old = side(&exe, ".old");
+        std::fs::write(&old, "version A").unwrap();
+        remove_old_after(&exe, Duration::ZERO).join().unwrap();
+        assert!(!old.exists());
+
+        std::fs::write(&old, "version A").unwrap();
+        let cleanup = remove_old_after(&exe, Duration::from_millis(500));
+        std::fs::write(&old, "the later version B").unwrap();
+        cleanup.join().unwrap();
+        assert_eq!(std::fs::read(&old).unwrap(), b"the later version B");
         std::fs::remove_dir_all(&dir).ok();
     }
 

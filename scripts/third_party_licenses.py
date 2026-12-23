@@ -34,6 +34,11 @@ for p in sorted((crates[i] for i in used), key=lambda p: (p["name"], p["version"
     if not files:
         bare.append(f'{name}\n    {", ".join(p["authors"]) or "no authors given"}\n    {p["repository"] or ""}')
 
+# A wrong filter would leave texts out without any error: a library of a library, a font, a build tool.
+listed = "\n".join(sum(texts.values(), []))
+assert "rustls " in listed and "OFL.txt" in listed, "licence texts are missing"
+assert not any(crates[i]["name"] == "cc" for i in used), "build tools are not part of the programs"
+
 line = "=" * 80
 out = ["MetaboliteDetector contains the following libraries and fonts."]
 if bare:

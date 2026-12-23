@@ -43,8 +43,9 @@ fn lines(notes: &str) -> Vec<Vec<(bool, String)>> {
 fn without_links(line: &str) -> String {
     let (mut out, mut rest) = (String::new(), line);
     while let Some((before, link)) = rest.split_once('[') {
-        let parts =
-            (link.split_once("](")).and_then(|(text, tail)| Some((text, tail.split_once(')')?.1)));
+        let parts = (link.split_once(']'))
+            .filter(|(text, _)| !text.contains('['))
+            .and_then(|(text, tail)| Some((text, tail.strip_prefix('(')?.split_once(')')?.1)));
         out.push_str(before);
         let Some((text, after)) = parts else {
             out.push('[');
@@ -78,5 +79,6 @@ mod tests {
             ]
         );
         assert_eq!(without_links("a [b](c"), "a [b](c");
+        assert_eq!(without_links("[1] a [ b [c](d)"), "[1] a [ b c");
     }
 }

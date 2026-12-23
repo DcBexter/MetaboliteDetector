@@ -16,6 +16,9 @@ use release::{Config, Kind, Release};
 
 const RELEASES_PAGE: &str = "https://github.com/DcBexter/MetaboliteDetector/releases";
 
+/// GitHub's last answer, next to `update.txt`.
+const CACHE: &str = "releases.json";
+
 enum State {
     Idle,
     /// `manual` checks report their errors; the automatic one stays silent.
@@ -75,11 +78,12 @@ fn install_kind(exe: &Path) -> Option<Kind> {
 }
 
 impl Updater {
-    /// At start: loads the settings, removes the files an update replaced, runs the check if it is due.
+    /// At start: loads the settings and the update found last, removes the files an update replaced, runs the check if it is due.
     pub fn start(&mut self, ctx: &egui::Context) {
         self.path = config_path();
         if let Some(p) = &self.path {
             self.config = Config::read(p);
+            self.recall(&p.with_file_name(CACHE));
         }
         if let Ok(exe) = std::env::current_exe() {
             install::remove_old(&exe);
@@ -90,13 +94,29 @@ impl Updater {
         }
     }
 
+    /// Brings back what the last check found, so a known update shows at once and also offline.
+    fn recall(&mut self, cache: &Path) {
+        let known = std::fs::read_to_string(cache).unwrap_or_default();
+        self.releases = release::releases(&known).unwrap_or_default();
+        self.state = self.known();
+    }
+
+    /// The state without a check of its own: an update found earlier stays on offer.
+    fn known(&self) -> State {
+        match self.newer() {
+            Some(_) => State::Checked,
+            None => State::Idle,
+        }
+    }
+
     fn check(&mut self, ctx: &egui::Context, manual: bool) {
         match &mut self.state {
             // A click during the automatic check still gets its error shown.
             State::Checking { manual: m, .. } => *m |= manual,
             State::Installing(..) => {}
             _ => {
-                let rx = Job::spawn(ctx, |_, _| install::check());
+                let cache = self.path.as_ref().map(|p| p.with_file_name(CACHE));
+                let rx = Job::spawn(ctx, move |_, _| install::check(cache.as_deref()));
                 self.state = State::Checking { rx, manual };
             }
         }
@@ -115,7 +135,6 @@ impl Updater {
             self.config = Config::parse(&text);
         }
         self.config.last_check = now();
-        self.config.pending = self.newer().is_some();
         self.save();
     }
 
@@ -204,7 +223,7 @@ impl Updater {
                         State::Checked
                     }
                     Err(e) if manual => State::Failed(e),
-                    Err(_) => State::Idle,
+                    Err(_) => self.known(),
                 };
             }
             State::Installing(_, rx) => {
@@ -427,4 +446,32 @@ fn other_versions(
                 }
             }));
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_known_update_stays_on_offer_until_it_runs() {
+        let cache = std::env::temp_dir().join(format!("md-releases-{}.json", std::process::id()));
+        let recall = |version: &str| {
+            let json = format!(
+                r#"[{{"tag_name": "v{version}", "draft": false, "html_url": "x", "assets": []}}]"#
+            );
+            std::fs::write(&cache, json).unwrap();
+            let mut updater = Updater::default();
+            updater.recall(&cache);
+            updater
+        };
+        let known = recall("99.0.0");
+        assert!(known.newer().is_some() && matches!(known.known(), State::Checked));
+        // Installed by now.
+        let done = recall(env!("CARGO_PKG_VERSION"));
+        assert!(done.newer().is_none() && matches!(done.known(), State::Idle));
+        std::fs::remove_file(&cache).ok();
+        let mut none = Updater::default();
+        none.recall(&cache);
+        assert!(none.releases.is_empty() && matches!(none.state, State::Idle));
+    }
 }

@@ -27,10 +27,11 @@ impl Release {
     /// Whether this release can be installed over the running version `current`.
     pub fn installs_over(&self, kind: Kind, current: &Version) -> bool {
         let name = asset_name(kind, &self.version);
-        // An older MSI refuses to replace a newer version before this one.
+        // An older MSI refuses to replace a newer version before 0.2.2, whose pre-releases allow it too.
+        let v = &self.version;
         let allowed = !matches!(kind, Kind::Msi { .. })
-            || self.version > *current
-            || self.version >= Version::new(0, 2, 2);
+            || v > current
+            || (v.major, v.minor, v.patch) >= (0, 2, 2);
         allowed && self.assets.iter().any(|(n, _)| *n == name)
     }
 }
@@ -171,8 +172,6 @@ pub struct Config {
     pub auto: bool,
     /// Unix seconds of the last successful automatic or manual check.
     pub last_check: u64,
-    /// The last check found an update, so the next start looks again and shows it at once.
-    pub pending: bool,
 }
 
 impl Default for Config {
@@ -180,7 +179,6 @@ impl Default for Config {
         Self {
             auto: true,
             last_check: 0,
-            pending: false,
         }
     }
 }
@@ -194,7 +192,6 @@ impl Config {
                 Some(("auto", "1")) => c.auto = true,
                 Some(("auto", "0")) => c.auto = false,
                 Some(("last_check", t)) => c.last_check = t.parse().unwrap_or(c.last_check),
-                Some(("pending", v)) => c.pending = v == "1",
                 _ => {}
             }
         }
@@ -203,10 +200,9 @@ impl Config {
 
     pub fn text(&self) -> String {
         format!(
-            "auto={}\nlast_check={}\npending={}\n",
+            "auto={}\nlast_check={}\n",
             u8::from(self.auto),
-            self.last_check,
-            u8::from(self.pending)
+            self.last_check
         )
     }
 
@@ -224,7 +220,7 @@ impl Config {
 
     /// Whether the automatic check runs now; a clock set back also counts as due.
     pub fn due(&self, now: u64) -> bool {
-        self.auto && (self.pending || now < self.last_check || now - self.last_check >= INTERVAL)
+        self.auto && (now < self.last_check || now - self.last_check >= INTERVAL)
     }
 }
 
@@ -291,6 +287,7 @@ mod tests {
         assert!(over("0.2.1", msi, "0.2.0"));
         assert!(!over("0.2.1", msi, "0.2.2"));
         assert!(over("0.2.2", msi, "0.3.0"));
+        assert!(over("0.2.2-rc1", msi, "0.2.3"));
         assert!(over("0.2.1", Kind::Portable, "0.2.2"));
         // No file for this kind of installation.
         assert!(!release("0.3.0", Kind::Linux).installs_over(msi, &v("0.2.2")));
@@ -397,7 +394,6 @@ mod tests {
         let c = Config {
             auto: false,
             last_check: 1_760_000_000,
-            pending: true,
         };
         c.write(&path);
         assert_eq!(Config::read(&path), c);
@@ -414,14 +410,11 @@ mod tests {
         let c = Config {
             auto: true,
             last_check: 1000,
-            pending: false,
         };
         assert!(!c.due(1000 + INTERVAL - 1));
         assert!(c.due(1000 + INTERVAL));
         assert!(c.due(10), "clock set back");
         assert!(!Config { auto: false, ..c }.due(1000 + 2 * INTERVAL));
-        // A known update shows at every start until it is installed.
-        assert!(Config { pending: true, ..c }.due(1001));
         assert!(Config::default().due(1_760_000_000));
     }
 }
