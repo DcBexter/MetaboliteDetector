@@ -1,20 +1,20 @@
 # MetaboliteDetector
 
-[![Version](https://img.shields.io/github/v/release/DcBexter/MetaboliteDetector?include_prereleases&label=Version)](../../releases)
-[![Build](https://img.shields.io/github/actions/workflow/status/DcBexter/MetaboliteDetector/ci.yml?branch=main&label=Build)](../../actions/workflows/ci.yml)
+[![Version](https://img.shields.io/github/v/release/DcBexter/MetaboliteDetector?include_prereleases&label=Version)](https://github.com/DcBexter/MetaboliteDetector/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/DcBexter/MetaboliteDetector/ci.yml?branch=main&label=Build)](https://github.com/DcBexter/MetaboliteDetector/actions/workflows/ci.yml)
 [![Security](https://sonarcloud.io/api/project_badges/measure?project=DcBexter_MetaboliteDetector&metric=security_rating)](https://sonarcloud.io/summary/overall?id=DcBexter_MetaboliteDetector)
-[![Downloads](https://img.shields.io/github/downloads/DcBexter/MetaboliteDetector/total?label=Downloads)](../../releases)
+[![Downloads](https://img.shields.io/github/downloads/DcBexter/MetaboliteDetector/total?label=Downloads)](https://github.com/DcBexter/MetaboliteDetector/releases)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/DcBexter)
 
 **Find, identify and quantify substances in GC/MS measurements**
 
 A fast rewrite of MetaboliteDetector 3.3 for Windows and Linux. It opens your old files and needs neither R nor Qt. English and German.
 
-![Main window: three runs overlaid, a deconvoluted component and its library hits](docs/images/main-window.png)
+![Main window: three runs overlaid, a deconvoluted component and its library hits](https://raw.githubusercontent.com/DcBexter/MetaboliteDetector/main/docs/images/main-window.png)
 
 ## Download
 
-Get the latest version from the [Releases page](../../releases):
+Get the latest version from the [Releases page](https://github.com/DcBexter/MetaboliteDetector/releases):
 
 - **Windows:** download the `.msi` file and open it. No admin rights needed. The app is then on the desktop and in the Start menu.
 - **Windows without installing:** download the `.exe` file and start it.
@@ -32,15 +32,15 @@ Get the latest version from the [Releases page](../../releases):
 
 At the first start, choose **Guided** if you are new. **Analysis → Step by step** then leads you through the common tasks.
 
-Everything else, with pictures: **[Manual](docs/manual.md)**
+Everything else, with pictures: **[Manual](https://github.com/DcBexter/MetaboliteDetector/blob/main/docs/manual.md)**
 
 ## Supported files
 
 - **Runs:** NetCDF (`.cdf`, `.nc`), old MetaboliteDetector files (`.bin` with `.idx`), FastFlight (`MsData.FFT`)
 - **Libraries:** `.mdlib`, `.lbr`, AMDIS `.msl`, NIST `.msp` and `.sdf`
 
-No data of your own yet? The manual shows how to get [15 example runs](docs/manual.md#example-data).
+No data of your own yet? The manual shows how to get [15 example runs](https://github.com/DcBexter/MetaboliteDetector/blob/main/docs/manual.md#example-data).
 
 ---
 
-[MIT License](LICENSE) · [Report a problem](../../issues) · [For developers](CONTRIBUTING.md) · [Architecture](docs/architecture.md)
+[MIT License](https://github.com/DcBexter/MetaboliteDetector/blob/main/LICENSE) · [Report a problem](https://github.com/DcBexter/MetaboliteDetector/issues) · [For developers](https://github.com/DcBexter/MetaboliteDetector/blob/main/CONTRIBUTING.md) · [Architecture](https://github.com/DcBexter/MetaboliteDetector/blob/main/docs/architecture.md)
