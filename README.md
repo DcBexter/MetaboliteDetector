@@ -20,7 +20,7 @@ Get the latest version from the [Releases page](https://github.com/DcBexter/Meta
 - **Windows without installing:** download the `.exe` file and start it.
 - **Linux:** extract the `.tar.gz` file and start `metabolite-detector`. Needs Ubuntu 24.04 or another system with glibc 2.39 or newer.
 
-**Updates:** The app looks for new versions once a day and installs one only after you click. You can switch this off under **Help**.
+**Updates:** When it starts, the app looks for new versions, at most once a day. It installs one only after you click. You can switch this off under **Help**.
 
 ## How to use it
 
