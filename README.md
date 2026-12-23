@@ -1,16 +1,19 @@
-# MetaboliteDetector
+<h1 align="center">MetaboliteDetector</h1>
 
-[![Version](https://img.shields.io/github/v/release/DcBexter/MetaboliteDetector?include_prereleases&label=Version)](https://github.com/DcBexter/MetaboliteDetector/releases)
-[![Build](https://img.shields.io/github/actions/workflow/status/DcBexter/MetaboliteDetector/ci.yml?branch=main&label=Build)](https://github.com/DcBexter/MetaboliteDetector/actions/workflows/ci.yml)
-[![Security](https://sonarcloud.io/api/project_badges/measure?project=DcBexter_MetaboliteDetector&metric=security_rating)](https://sonarcloud.io/summary/overall?id=DcBexter_MetaboliteDetector)
-[![Downloads](https://img.shields.io/github/downloads/DcBexter/MetaboliteDetector/total?label=Downloads)](https://github.com/DcBexter/MetaboliteDetector/releases)
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/DcBexter)
+<p align="center">
+<a href="https://github.com/DcBexter/MetaboliteDetector/releases"><img src="https://img.shields.io/github/v/release/DcBexter/MetaboliteDetector?include_prereleases&amp;label=Version" alt="Version"></a>
+<a href="https://github.com/DcBexter/MetaboliteDetector/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/DcBexter/MetaboliteDetector/ci.yml?branch=main&amp;label=Build" alt="Build"></a>
+<a href="https://sonarcloud.io/summary/overall?id=DcBexter_MetaboliteDetector"><img src="https://sonarcloud.io/api/project_badges/measure?project=DcBexter_MetaboliteDetector&amp;metric=security_rating" alt="Security"></a>
+<a href="https://github.com/DcBexter/MetaboliteDetector/releases"><img src="https://img.shields.io/github/downloads/DcBexter/MetaboliteDetector/total?label=Downloads" alt="Downloads"></a>
+<a href="https://ko-fi.com/DcBexter"><img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=kofi&amp;logoColor=white" alt="Ko-fi"></a>
+</p>
 
-**Find, identify and quantify substances in GC/MS measurements**
+<p align="center"><b>Find, identify and quantify substances in GC/MS measurements</b><br>
+For Windows and Linux, in English and German</p>
 
-A fast rewrite of MetaboliteDetector 3.3 for Windows and Linux. It opens your old files and needs neither R nor Qt. English and German.
+<p align="center"><img src="https://raw.githubusercontent.com/DcBexter/MetaboliteDetector/main/docs/images/main-window.png" alt="Main window: three runs overlaid, a deconvoluted component and its library hits" width="800"></p>
 
-![Main window: three runs overlaid, a deconvoluted component and its library hits](https://raw.githubusercontent.com/DcBexter/MetaboliteDetector/main/docs/images/main-window.png)
+A fast rewrite of MetaboliteDetector 3.3. It opens your old files and needs neither R nor Qt.
 
 ## Download
 
