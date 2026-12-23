@@ -85,7 +85,7 @@ jobs:
             if ($p.ExitCode) { throw "$msi ended with $($p.ExitCode)" }
           }
           $keys = 'HKCU:', 'HKLM:' | ForEach-Object { "$_\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" }
-          $found = @(Get-ItemProperty $keys | Where-Object DisplayName -eq 'MetaboliteDetector')
+          $found = @(Get-ItemProperty $keys -ErrorAction Ignore | Where-Object DisplayName -eq 'MetaboliteDetector')
           $found | Format-List DisplayName, DisplayVersion
           if ($found.Count -ne 1 -or $found[0].DisplayVersion -ne $env:MSI_VERSION) { throw 'not replaced' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
