@@ -29,16 +29,16 @@ codex/<issue>-<topic>, one driver and linked branch/PR. Assignment is not a lock
 Create issue-linked branches natively; verify PR/issue links after creation and
 before review under .vendor/workflow-kit/docs/CONTRIBUTING.md#issue-branch-and-pr-links.
 Branch names or mentions alone do not prove linkage; partial work must not close issues.
-Preserve foreign work/ownership; no force-push or admin bypass. Human review/merge
-remain default. Driver owns coordination, integration, proof and delivery;
+Preserve foreign work/ownership; no force-push or admin bypass. Agents may merge their
+own PR once required checks pass and review findings are dispositioned; human review is
+not required for merging. Driver owns coordination, integration, proof and delivery;
 delegation grants no ownership, scope expansion or approval authority.
 
 Finish authorized scope through verification and PR delivery, not the entire
 board. Before reporting agent work complete, await automatic reviews triggered by
 Ready for Review in Automated review; fix or link actionable follow-ups for every
-finding, then move to Human review for human acceptance. Return
-PR to Draft/In progress for further work, then Ready for Review/Automated review
-and await reviews again.
+finding, then merge once required checks pass. Return PR to Draft/In progress for
+further work, then Ready for Review/Automated review and await reviews again.
 Confirmed review unavailability (e.g. exhausted tokens/quota) permits agent
 completion only with the missing review and cause disclosed; pending/unknown is
 not unavailable. See .vendor/workflow-kit/docs/CONTRIBUTING.md#publication-and-review. Prepare concrete
@@ -56,9 +56,8 @@ live proof. Commit the kit's required managed outputs: provider skills, companio
 hook definitions and discovery, verified against pinned sources. Keep personal
 snapshots, private artifacts, caches and replaced copies out of commits.
 Record blocker/recovery and preserve
-branch/PR. Human review requires completed automatic reviews (or a disclosed
-confirmed outage), dispositioned findings and passed checks; Done requires
-acceptance and merge. Disposition concrete findings with a fix or actionable linked
+branch/PR. Merge requires completed automatic reviews (or a disclosed
+confirmed outage), dispositioned findings and passed checks; Done requires merge. Disposition concrete findings with a fix or actionable linked
 follow-up. Update durable docs; report results and uncertainty concisely.
 
 ## Hook preflight

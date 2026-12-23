@@ -72,7 +72,7 @@ dense, calm and exact. The data — chromatograms, spectra, score tables — own
 around it is quiet grey, small and consistent, and never competes with a peak. Colour is reserved for
 data (one hue per run, score colours from 3.3) and for state (selection, warning, error).
 
-The visual base is stock egui (0.37) on purpose: native-feeling, fast, and themed by the OS (dark and
+The visual base is stock egui (0.38) on purpose: native-feeling, fast, and themed by the OS (dark and
 light are both first-class, every change is checked in both). The app adds only what egui lacks:
 a symbol font fallback (`crates/md-app/src/style.rs`) and shared layout rules. New screens extend this
 system; they do not introduce their own colours, fonts or corner radii.
