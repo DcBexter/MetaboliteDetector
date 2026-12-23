@@ -969,12 +969,12 @@ meaning and default); non-empty old range lists are not decoded. `rc_lib_file`, 
 
 ## Updates
 
-`crates/md-app/src/update.rs` (Help menu, #235): `update/release.rs` holds the pure parts (newest
-non-draft release above the running version from the GitHub releases JSON, `SHA256SUMS.txt` lookup,
+`crates/md-app/src/update.rs` (Help menu, #235): `update/release.rs` holds the pure parts (all
+non-draft releases from the GitHub releases JSON, which of them can replace the running version, `SHA256SUMS.txt` lookup,
 asset name per install kind, install kind from the exe path, `update.txt` settings), `update/install.rs`
-the network and file work. Release builds check at start when enabled and the last check is a day old;
+the network and file work. Release builds check at start when enabled and the last check is 6 hours old or found an update;
 debug builds never check on their own and never install. Settings: `update.txt` (`auto=1`,
-`last_check=<unix s>`) in `%APPDATA%\MetaboliteDetector` or `$XDG_CONFIG_HOME/metabolite-detector` (else `~/.config/metabolite-detector`).
+`last_check=<unix s>`, `pending=1` while an update waits) in `%APPDATA%\MetaboliteDetector` or `$XDG_CONFIG_HOME/metabolite-detector` (else `~/.config/metabolite-detector`).
 
 After the click the app downloads `SHA256SUMS.txt` and the one asset named for its platform and version
 over HTTPS, and installs nothing unless the SHA-256 matches:
@@ -983,9 +983,13 @@ over HTTPS, and installs nothing unless the SHA-256 matches:
   saved to a fresh temp dir; a hidden PowerShell (`-EncodedCommand`, paths as environment variables) waits for the
   app to exit, runs `msiexec /i … /passive /norestart`, removes the temp dir and starts the exe again.
 - Portable exe (anywhere else on Windows): written as `<exe>.new`, the running exe renamed to `<exe>.old`, the new
-  one moved in and started; the next start deletes `<exe>.old`.
+  one moved in and started; the new version deletes `<exe>.old` 10 s after its start.
 - Linux tar.gz: `metabolite-detector` (the running exe) and `md-cli` next to it, if present, are written as
-  `<file>.new` with the mode of the file it replaces and renamed over the originals only once all are written.
+  `<file>.new` with the mode of the file it replaces and swapped in like the portable exe only once all are written.
+
+If the new portable or Linux version does not start or ends with an error within 3 s, the `.old` files come back.
+An earlier version can be installed too; MSIs allow that from 0.2.2 on (`AllowDowngrades`), so older ones are not offered
+to an MSI installation. `scripts/third_party_licenses.py` writes the licence texts the About window links to.
 
 ## Build and test
 

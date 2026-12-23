@@ -6,7 +6,7 @@ on:
   push:
     tags: ['v*']
   pull_request:
-    paths: [.github/workflows/release.yml, installer/**]
+    paths: [.github/workflows/release.yml, installer/**, scripts/third_party_licenses.py]
 permissions:
   contents: read
 concurrency:
@@ -61,6 +61,7 @@ jobs:
           cp target/release/metabolite-detector target/release/md-cli README.md LICENSE "$name/"
           echo "$GITHUB_SHA" > "$name/COMMIT.txt"
           tar czf "dist/$name.tar.gz" "$name"
+          python3 scripts/third_party_licenses.py dist/THIRD-PARTY-LICENSES.txt
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: bash
@@ -71,7 +72,22 @@ jobs:
           dotnet tool install --global wix --version 6.0.2
           wix build -arch x64 -d Version="$MSI_VERSION" -d BinDir=target/release \
             installer/metabolite-detector.wxs -o "dist/$name.msi"
+          wix build -arch x64 -d Version=99.0.0 -d BinDir=target/release \
+            installer/metabolite-detector.wxs -o newer.msi
           rm dist/*.wixpdb
+      # The app offers earlier versions, so an MSI must also replace a newer one.
+      - name: Install over a newer version
+        if: runner.os == 'Windows'
+        run: |
+          foreach ($msi in 'newer.msi', "dist/MetaboliteDetector-$env:VERSION-windows-x64.msi") {
+            $path = (Resolve-Path $msi).Path
+            $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$path`" /qn /norestart"
+            if ($p.ExitCode) { throw "$msi ended with $($p.ExitCode)" }
+          }
+          $keys = 'HKCU:', 'HKLM:' | ForEach-Object { "$_\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" }
+          $found = @(Get-ItemProperty $keys | Where-Object DisplayName -eq 'MetaboliteDetector')
+          $found | Format-List DisplayName, DisplayVersion
+          if ($found.Count -ne 1 -or $found[0].DisplayVersion -ne $env:MSI_VERSION) { throw 'not replaced' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}
@@ -95,6 +111,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          sha256sum MetaboliteDetector-* > SHA256SUMS.txt
-          gh release create "$TAG" MetaboliteDetector-* SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
+          sha256sum MetaboliteDetector-* THIRD-PARTY-LICENSES.txt > SHA256SUMS.txt
+          gh release create "$TAG" MetaboliteDetector-* THIRD-PARTY-LICENSES.txt SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
             --verify-tag --prerelease --title "MetaboliteDetector $TAG" --generate-notes

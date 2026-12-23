@@ -6,6 +6,7 @@ use md_core::centroid::{CentroidSettings, ExportKind, reduce};
 use md_core::job::Cancel;
 
 use crate::lang::{Msg, t, tf};
+use crate::layout::ToolWindow;
 use crate::shortcuts::{Action, REPO};
 use crate::{App, Job};
 
@@ -21,6 +22,7 @@ impl App {
                     }
                 });
                 ui.menu_button(t("Help", "Hilfe"), |ui| self.help_menu(ui));
+                self.updater.notice(ui);
             });
         });
     }
@@ -94,22 +96,13 @@ impl App {
             ui,
             t("Manual", "Handbuch"),
             t(
-                "The README with screenshots, in the browser",
-                "Das README mit Bildschirmfotos, im Browser",
+                "The manual with pictures, in the browser",
+                "Das Handbuch mit Bildern (englisch), im Browser",
             ),
             Action::Manual,
             true,
         );
-        if ui
-            .button(t("About MetaboliteDetector…", "Über MetaboliteDetector…"))
-            .on_hover_text(t(
-                "Version, licence, authors and how to cite",
-                "Version, Lizenz, Autoren und Zitierweise",
-            ))
-            .clicked()
-        {
-            self.about_open = true;
-        }
+        self.updater.menu(ui);
         ui.separator();
         if ui
             .button(t("Open log folder", "Log-Ordner öffnen"))
@@ -131,30 +124,92 @@ impl App {
                     .open_url(egui::OpenUrl::new_tab(dir.to_string_lossy()));
             }
         }
-        self.updater.menu(ui);
         ui.separator();
         crate::guided::switch(ui, &mut self.guided.mode);
         crate::lang::switch(ui);
+        ui.separator();
+        if ui
+            .button(t("About MetaboliteDetector…", "Über MetaboliteDetector…"))
+            .on_hover_text(t(
+                "Version, authors, how to cite, licences and the update setting",
+                "Version, Autoren, Zitierweise, Lizenzen und Update-Einstellung",
+            ))
+            .clicked()
+        {
+            self.about_open = true;
+        }
     }
 
     pub fn about_window(&mut self, ctx: &egui::Context) {
+        let mut open = self.about_open;
         egui::Window::new(t("About MetaboliteDetector", "Über MetaboliteDetector"))
             .id(egui::Id::unique("About MetaboliteDetector"))
-            .open(&mut self.about_open)
+            .tool_window(ctx, 14, [520.0, 460.0])
+            .open(&mut open)
             .collapsible(false)
-            .resizable(false)
             .show(ctx, |ui| {
-                ui.heading(t("MetaboliteDetector", "MetaboliteDetector"));
-                ui.label(tf!("Version {}", "Version {}", env!("CARGO_PKG_VERSION")));
-                ui.label(t("MIT licence", "MIT-Lizenz"));
-                ui.separator();
-                ui.label(t(
-                    "Rewrite (2026): by Milan Burgmann. Original program, version 3.3 (2009): by Milan Burgmann, and the authors named in the citation below, Karsten Hiller et al., TU Braunschweig.",
-                    "Neuentwicklung (2026): von Milan Burgmann. Originalprogramm, Version 3.3 (2009): von Milan Burgmann und den unten im Zitat genannten Autoren, Karsten Hiller et al., TU Braunschweig.",
-                ));
-                ui.label(t("Please cite: Hiller K, Hangebrauk J, Jäger C, Spura J, Schreiber K, Schomburg D. MetaboliteDetector: Comprehensive Analysis Tool for Targeted and Nontargeted GC/MS Based Metabolome Analysis. Anal. Chem. 2009, 81(9), 3429–3439.", "Bitte zitieren: Hiller K, Hangebrauk J, Jäger C, Spura J, Schreiber K, Schomburg D. MetaboliteDetector: Comprehensive Analysis Tool for Targeted and Nontargeted GC/MS Based Metabolome Analysis. Anal. Chem. 2009, 81(9), 3429–3439."));
-                ui.hyperlink_to(t("Source code", "Quellcode"), REPO);
+                egui::ScrollArea::vertical().show(ui, |ui| self.about(ui));
             });
+        self.about_open = open;
+    }
+
+    fn about(&mut self, ui: &mut egui::Ui) {
+        const VERSION: &str = env!("CARGO_PKG_VERSION");
+        const DOI: &str = "https://doi.org/10.1021/ac802689c";
+        ui.heading("MetaboliteDetector");
+        ui.label(tf!("Version {VERSION}", "Version {VERSION}"));
+        ui.label(t(
+            "Finds, identifies and quantifies substances in GC/MS measurements.",
+            "Findet, erkennt und quantifiziert Substanzen in GC/MS-Messungen.",
+        ));
+        ui.separator();
+        egui::Grid::new("about").num_columns(2).show(ui, |ui| {
+            let licences = format!("{REPO}/releases/download/v{VERSION}/THIRD-PARTY-LICENSES.txt");
+            for (what, text, url) in [
+                (
+                    t("Developed by", "Entwickelt von"),
+                    "Milan Burgmann (DcBexter)",
+                    "https://github.com/DcBexter".to_owned(),
+                ),
+                (
+                    t("Source code", "Quellcode"),
+                    t("On GitHub", "Auf GitHub"),
+                    REPO.to_owned(),
+                ),
+                (
+                    t("Report a problem", "Fehler melden"),
+                    t("On GitHub", "Auf GitHub"),
+                    format!("{REPO}/issues"),
+                ),
+                (
+                    t("Libraries", "Bibliotheken"),
+                    t("Download licence texts", "Lizenztexte herunterladen"),
+                    licences,
+                ),
+            ] {
+                ui.label(what);
+                ui.hyperlink_to(text, url);
+                ui.end_row();
+            }
+            ui.label(t("Licence", "Lizenz"));
+            ui.label(t("MIT, open source", "MIT, Open Source"));
+            ui.end_row();
+        });
+        ui.label(t(
+            "Everyone may use, change and share the program for free. There is no warranty.",
+            "Jeder darf das Programm kostenlos benutzen, verändern und weitergeben. Es gibt keine Gewähr.",
+        ));
+        egui::CollapsingHeader::new(t("Show licence text", "Lizenztext anzeigen"))
+            .id_salt("licence")
+            .show(ui, |ui| ui.label(include_str!("../../../LICENSE")));
+        self.updater.auto_switch(ui);
+        ui.separator();
+        ui.label(t(
+            "Rewrite (2026): by Milan Burgmann. Original program, version 3.3 (2009): by Milan Burgmann, and the authors named in the citation below, Karsten Hiller et al., TU Braunschweig.",
+            "Neuentwicklung (2026): von Milan Burgmann. Originalprogramm, Version 3.3 (2009): von Milan Burgmann und den unten im Zitat genannten Autoren, Karsten Hiller et al., TU Braunschweig.",
+        ));
+        ui.label(t("Please cite: Hiller K, Hangebrauk J, Jäger C, Spura J, Schreiber K, Schomburg D. MetaboliteDetector: Comprehensive Analysis Tool for Targeted and Nontargeted GC/MS Based Metabolome Analysis. Anal. Chem. 2009, 81(9), 3429–3439.", "Bitte zitieren: Hiller K, Hangebrauk J, Jäger C, Spura J, Schreiber K, Schomburg D. MetaboliteDetector: Comprehensive Analysis Tool for Targeted and Nontargeted GC/MS Based Metabolome Analysis. Anal. Chem. 2009, 81(9), 3429–3439."));
+        ui.hyperlink(DOI);
     }
 
     fn file_menu(&mut self, ui: &mut egui::Ui) {

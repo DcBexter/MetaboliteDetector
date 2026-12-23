@@ -405,6 +405,7 @@ fn screenshots() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let shots = Shots { dir };
+    help_shots(&shots);
     let paths = runs();
 
     for (theme, tag) in [(egui::Theme::Dark, "dark"), (egui::Theme::Light, "light")] {
@@ -589,6 +590,24 @@ fn screenshots() {
     });
     h.run_steps(5);
     shots.save(&mut h, "17b-statistics-scrolled");
+}
+
+/// The Help menu, About and Updates with a newer version waiting.
+fn help_shots(shots: &Shots) {
+    for (theme, tag) in [(egui::Theme::Dark, "dark"), (egui::Theme::Light, "light")] {
+        let mut h = harness(theme);
+        h.state_mut().updater = crate::update::Updater::demo();
+        h.run_steps(3);
+        shots.save(&mut h, &format!("23-updates-{tag}"));
+        h.state_mut().updater.open = false;
+        h.state_mut().about_open = true;
+        h.run_steps(3);
+        shots.save(&mut h, &format!("24-about-{tag}"));
+        h.state_mut().about_open = false;
+        h.get_by_label("Help").click();
+        h.run_steps(3);
+        shots.save(&mut h, &format!("25-menu-help-{tag}"));
+    }
 }
 
 /// Guided mode: the Settings window with "Advanced" closed and one step of each flow.

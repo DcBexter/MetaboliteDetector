@@ -7,24 +7,29 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use semver::Version;
-
 use super::release::{self, Kind, Release};
 use crate::lang::{Msg, msg, tf};
 
 const RELEASES_URL: &str =
-    "https://api.github.com/repos/DcBexter/MetaboliteDetector/releases?per_page=20";
+    "https://api.github.com/repos/DcBexter/MetaboliteDetector/releases?per_page=100";
 /// GitHub's API rejects requests without one.
 const USER_AGENT: &str = concat!("MetaboliteDetector/", env!("CARGO_PKG_VERSION"));
 /// Largest download accepted; the assets are 10–30 MB, ureq's default cap is 10 MB.
 const MAX_DOWNLOAD: u64 = 512 * 1024 * 1024;
 
-/// HTTPS only, also after GitHub's redirect of a download to its file host.
+/// HTTPS only, also after GitHub's redirect of a download to its file host. The system's certificates
+/// count, so it also works behind virus scanners and proxies that inspect HTTPS.
 fn agent(timeout: Duration) -> ureq::Agent {
+    use ureq::tls::{RootCerts, TlsConfig};
     ureq::Agent::config_builder()
         .https_only(true)
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_global(Some(timeout))
+        .tls_config(
+            TlsConfig::builder()
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
         .build()
         .into()
 }
@@ -35,11 +40,15 @@ fn get(agent: &ureq::Agent, url: &str, accept: &str) -> Result<Vec<u8>, Msg> {
         .header("User-Agent", USER_AGENT)
         .header("Accept", accept)
         .call()
-        .map_err(|e| {
-            msg!(
+        .map_err(|e| match e {
+            ureq::Error::StatusCode(403 | 429) => msg!(
+                "GitHub accepts no requests right now. Please try again later.",
+                "GitHub nimmt gerade keine Anfragen an. Bitte später noch einmal versuchen."
+            ),
+            e => msg!(
                 "Could not reach {url}: {e}",
                 "{url} ist nicht erreichbar: {e}"
-            )
+            ),
         })?;
     response
         .body_mut()
@@ -54,16 +63,16 @@ fn get(agent: &ureq::Agent, url: &str, accept: &str) -> Result<Vec<u8>, Msg> {
         })
 }
 
-/// The newest published release above `current`, if any.
-pub fn check(current: &Version) -> Result<Option<Release>, Msg> {
+/// All published releases, newest first.
+pub fn check() -> Result<Vec<Release>, Msg> {
     let agent = agent(Duration::from_secs(30));
     let body = get(&agent, RELEASES_URL, "application/vnd.github+json")?;
-    release::newest(&String::from_utf8_lossy(&body), current)
+    release::releases(&String::from_utf8_lossy(&body))
 }
 
 /// Downloads the asset for `kind`, checks it against the release's `SHA256SUMS.txt`, installs it
-/// and starts the new version; the caller then closes the app. Nothing changes on any error before
-/// the files are replaced.
+/// and starts the new version; the caller then closes the app. On an error the running version stays
+/// installed.
 pub fn install(release: &Release, kind: Kind, exe: &Path) -> Result<(), Msg> {
     let name = release::asset_name(kind, &release.version);
     let url = |file: &str| {
@@ -84,7 +93,7 @@ pub fn install(release: &Release, kind: Kind, exe: &Path) -> Result<(), Msg> {
         Kind::Msi { all_users } => install_msi(&data, &name, all_users, exe),
         Kind::Portable => replace_exe(&data, exe),
         Kind::Linux => {
-            replace_from_tar_gz(&data, exe).map_err(|e| {
+            let files = replace_from_tar_gz(&data, exe).map_err(|e| {
                 let dir = exe.parent().unwrap_or(exe).display();
                 msg!(
                     "Could not replace the binaries in {dir}: {e}. Download the update from {}",
@@ -93,7 +102,7 @@ pub fn install(release: &Release, kind: Kind, exe: &Path) -> Result<(), Msg> {
                     release.page
                 )
             })?;
-            start(exe)
+            start(exe, &files)
         }
     }
 }
@@ -105,19 +114,87 @@ fn side(exe: &Path, suffix: &str) -> PathBuf {
     s.into()
 }
 
-/// Removes the exe a portable update renamed; best effort, it may still be closing.
+/// Removes the previous files an update kept. Not before the old version had time to see this one
+/// run and to exit: until then it may still need them back, and Windows locks its exe.
 pub fn remove_old(exe: &Path) {
-    std::fs::remove_file(side(exe, ".old")).ok();
+    let old = [exe.to_owned(), exe.with_file_name("md-cli")].map(|f| side(&f, ".old"));
+    if old.iter().any(|f| f.exists()) {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(10));
+            for f in old {
+                std::fs::remove_file(f).ok();
+            }
+        });
+    }
 }
 
-fn start(exe: &Path) -> Result<(), Msg> {
-    Command::new(exe).spawn().map(drop).map_err(|e| {
-        msg!(
-            "Installed, but {} did not start: {e}",
-            "Installiert, aber {} startete nicht: {e}",
-            exe.display()
-        )
+/// Starts the new version of `exe`. If it does not run, the previous `files` come back, so the user
+/// never ends up without a working program.
+fn start(exe: &Path, files: &[PathBuf]) -> Result<(), Msg> {
+    // Virus scanners often lock a fresh download for some seconds.
+    try_start(exe, 15, Duration::from_secs(1)).map_err(|e| match roll_back(files) {
+        Ok(()) => msg!(
+            "The new version did not start, so the previous one stays installed: {e}",
+            "Die neue Version startete nicht, daher bleibt die bisherige installiert: {e}"
+        ),
+        Err(back) => msg!(
+            "The new version did not start: {e}. Please download the program again ({back}).",
+            "Die neue Version startete nicht: {e}. Bitte das Programm neu herunterladen ({back})."
+        ),
     })
+}
+
+/// Tries `tries` times to start `exe`; one that ends with an error right away counts as not started.
+fn try_start(exe: &Path, tries: u32, pause: Duration) -> Result<(), Msg> {
+    let mut error = Msg::default();
+    for _ in 0..tries {
+        match Command::new(exe).spawn() {
+            Ok(mut child) => {
+                std::thread::sleep(pause * 3);
+                return match child.try_wait() {
+                    Ok(Some(end)) if !end.success() => Err(msg!(
+                        "it ended at once ({end})",
+                        "sie endete sofort ({end})"
+                    )),
+                    _ => Ok(()),
+                };
+            }
+            Err(e) => error = e.to_string().into(),
+        }
+        std::thread::sleep(pause);
+    }
+    Err(error)
+}
+
+/// Puts `<file>.new` in the place of each file and keeps the previous one as `<file>.old`: Windows
+/// lets a running exe be renamed but not overwritten. On an error every file is as before.
+fn swap(files: &[PathBuf]) -> io::Result<()> {
+    for (i, file) in files.iter().enumerate() {
+        let (new, old) = (side(file, ".new"), side(file, ".old"));
+        std::fs::remove_file(&old).ok();
+        let swapped = std::fs::rename(file, &old).and_then(|()| {
+            std::fs::rename(&new, file).inspect_err(|_| {
+                std::fs::rename(&old, file).ok();
+            })
+        });
+        if let Err(e) = swapped {
+            roll_back(&files[..i])?;
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+/// Brings back what [`swap`] kept.
+fn roll_back(files: &[PathBuf]) -> io::Result<()> {
+    for file in files {
+        let old = side(file, ".old");
+        // Without a previous file the new one stays; a virus scanner may have removed that one.
+        std::fs::metadata(&old)?;
+        std::fs::remove_file(file).ok();
+        std::fs::rename(old, file)?;
+    }
+    Ok(())
 }
 
 /// Runs the MSI from a fresh temp dir through a hidden helper that waits for this app to exit,
@@ -184,47 +261,33 @@ fn msi_helper(_: &Path, _: &Path, _: bool, _: &Path) -> Result<(), Msg> {
     ))
 }
 
-/// Swaps the portable exe: Windows lets a running exe be renamed but not overwritten.
+/// Swaps the portable exe and starts the new one.
 fn replace_exe(data: &[u8], exe: &Path) -> Result<(), Msg> {
-    let (new, old) = (side(exe, ".new"), side(exe, ".old"));
-    let shown = exe.display();
-    let fail = |message: Msg| {
-        std::fs::remove_file(&new).ok();
-        message
-    };
-    std::fs::write(&new, data).map_err(|e| {
-        fail(msg!(
-            "Could not write the update next to {shown}: {e}",
-            "Das Update konnte nicht neben {shown} geschrieben werden: {e}"
-        ))
-    })?;
-    std::fs::remove_file(&old).ok();
-    std::fs::rename(exe, &old).map_err(|e| {
-        fail(msg!(
-            "Could not rename {shown}: {e}",
-            "{shown} konnte nicht umbenannt werden: {e}"
-        ))
-    })?;
-    if let Err(e) = std::fs::rename(&new, exe) {
-        std::fs::rename(&old, exe).ok();
-        return Err(fail(msg!(
-            "Could not replace {shown}: {e}",
-            "{shown} konnte nicht ersetzt werden: {e}"
-        )));
-    }
-    start(exe)
+    let new = side(exe, ".new");
+    let files = [exe.to_owned()];
+    std::fs::write(&new, data)
+        .and_then(|()| swap(&files))
+        .map_err(|e| {
+            std::fs::remove_file(&new).ok();
+            msg!(
+                "Could not replace {}: {e}",
+                "{} konnte nicht ersetzt werden: {e}",
+                exe.display()
+            )
+        })?;
+    start(exe, &files)
 }
 
 /// Replaces `exe` and, if it exists, `md-cli` next to it with `metabolite-detector` and `md-cli`
 /// from the release tar.gz (`MetaboliteDetector-X.Y.Z-linux-x64/<file>`). All are written as
-/// `<file>.new` before any is renamed over its original, so a failed extraction changes nothing.
-pub fn replace_from_tar_gz(archive: &[u8], exe: &Path) -> io::Result<()> {
+/// `<file>.new` before any is swapped in, so on an error nothing changes. Returns the replaced files.
+fn replace_from_tar_gz(archive: &[u8], exe: &Path) -> io::Result<Vec<PathBuf>> {
     let cli = exe.with_file_name("md-cli");
     let mut targets = vec![("metabolite-detector", exe.to_path_buf(), false)];
     if cli.exists() {
         targets.push(("md-cli", cli, false));
     }
-    let result =
+    let found =
         write_new(archive, &mut targets).and_then(|()| match targets.iter().find(|t| !t.2) {
             Some((name, ..)) => Err(io::Error::other(tf!(
                 "the archive has no {name}",
@@ -232,29 +295,13 @@ pub fn replace_from_tar_gz(archive: &[u8], exe: &Path) -> io::Result<()> {
             ))),
             None => Ok(()),
         });
-    if let Err(e) = result {
-        for (_, path, _) in &targets {
-            std::fs::remove_file(side(path, ".new")).ok();
+    let files: Vec<PathBuf> = targets.into_iter().map(|(_, path, _)| path).collect();
+    found.and_then(|()| swap(&files)).inspect_err(|_| {
+        for file in &files {
+            std::fs::remove_file(side(file, ".new")).ok();
         }
-        return Err(e);
-    }
-    for (i, (_, path, _)) in targets.iter().enumerate() {
-        if let Err(e) = std::fs::rename(side(path, ".new"), path) {
-            for (_, rest, _) in &targets[i..] {
-                std::fs::remove_file(side(rest, ".new")).ok();
-            }
-            // Earlier binaries are already new; say so instead of rolling back.
-            return Err(if i > 0 {
-                io::Error::other(tf!(
-                    "only partly updated, reinstall from the release page: {e}",
-                    "nur teilweise aktualisiert, bitte von der Release-Seite neu installieren: {e}"
-                ))
-            } else {
-                e
-            });
-        }
-    }
-    Ok(())
+    })?;
+    Ok(files)
 }
 
 /// Writes each wanted file of the archive to `<target>.new` and marks it found.
@@ -336,6 +383,40 @@ mod tests {
             assert_eq!(mode & 0o777, 0o750);
         }
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_previous_version_comes_back() {
+        let dir = folder("back");
+        let files = [dir.join("app"), dir.join("md-cli")];
+        for f in &files {
+            std::fs::write(f, "old").unwrap();
+        }
+        // The second file has no new version, so the first one is restored as well.
+        std::fs::write(side(&files[0], ".new"), "new").unwrap();
+        assert!(swap(&files).is_err());
+        let read = |f: &PathBuf| std::fs::read_to_string(f).unwrap();
+        assert_eq!(files.each_ref().map(read), ["old", "old"]);
+
+        for f in &files {
+            std::fs::write(side(f, ".new"), "new").unwrap();
+        }
+        swap(&files).unwrap();
+        assert_eq!(files.each_ref().map(read), ["new", "new"]);
+        roll_back(&files).unwrap();
+        assert_eq!(files.each_ref().map(read), ["old", "old"]);
+        // Nothing kept: the file in place is not deleted.
+        assert!(roll_back(&files).is_err());
+        assert_eq!(read(&files[0]), "old");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_failed_start_is_reported() {
+        assert!(try_start(Path::new("no-such-metabolite-detector"), 2, Duration::ZERO).is_err());
+        // Starts, but ends with an error right away.
+        let fails = if cfg!(windows) { "where.exe" } else { "false" };
+        assert!(try_start(Path::new(fails), 1, Duration::from_millis(300)).is_err());
     }
 
     #[test]

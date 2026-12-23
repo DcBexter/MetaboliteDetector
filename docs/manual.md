@@ -32,7 +32,18 @@ function stays reachable in both modes.
 Settings, window layout, recent files (**File → Open recent**) and the library paths are saved between starts. At
 the very first start the app imports your old 3.3 settings if it finds them. Shortcuts are shown in the menus:
 Ctrl+O open, Ctrl+S save components, Ctrl+E export CSV, Ctrl+L add component to library, Ctrl+Q quit, F1 manual.
-**Help** also has **About** (version, licence, how to cite) and **Open log folder**.
+**Help** also has **Open log folder** and **About** (version, authors, how to cite, licences, and the switch for
+the update search).
+
+## Updates
+
+When the app starts, it looks for a newer version on GitHub, at most every 6 hours. If there is one, the menu bar
+shows **Update to …**. Nothing is installed without your click: **Install now** downloads the version, verifies its
+checksum and restarts the app. Save your results first, unsaved ones are lost.
+
+**Help → Check for updates…** looks at once. **Install another version** in the same window goes back to an
+earlier version if a new one causes trouble. An app installed with the `.msi` file can go back to 0.2.2 at the
+earliest. If a new version does not start, the portable app and the Linux app bring back the previous one by themselves.
 
 ## Load runs
 
