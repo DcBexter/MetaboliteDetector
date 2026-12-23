@@ -119,8 +119,8 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ contains(github.ref_name, '-') }}
         run: |
           sha256sum MetaboliteDetector-* THIRD-PARTY-LICENSES.txt > SHA256SUMS.txt
-          case "$TAG" in *-*) prerelease=true ;; *) prerelease=false ;; esac
           gh release create "$TAG" MetaboliteDetector-* THIRD-PARTY-LICENSES.txt SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --prerelease="$prerelease" --title "MetaboliteDetector $TAG" --notes-file NOTES.md
+            --verify-tag --prerelease="$PRERELEASE" --title "MetaboliteDetector $TAG" --notes-file NOTES.md
