@@ -27,6 +27,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The scan compiles macros and build scripts itself. Unoptimized is enough, and only main saves them.
+      - if: matrix.language == 'rust'
+        run: |
+          rustup toolchain install
+          rustup toolchain uninstall stable
+          printf '[profile.dev.package."*"]\nopt-level = 0\n' >> ~/.cargo/config.toml
+          echo "CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET_DIR=$(realpath ..)/codeql-target" >> "$GITHUB_ENV"
+      - if: matrix.language == 'rust'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: . -> ../codeql-target
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
