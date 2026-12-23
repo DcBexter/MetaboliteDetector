@@ -59,6 +59,10 @@ jobs:
               crates Cargo.toml Cargo.lock rust-toolchain.toml sonar-project.properties .github/workflows/ci.yml; then
             echo rust=true >> "$GITHUB_OUTPUT"
           fi
+      # Windows short names such as AWS-LC~2.0 change whenever the crates are unpacked. aws-lc-sys remembers
+      # them and would be compiled again in every run.
+      - if: steps.changes.outputs.rust && runner.os == 'Windows'
+        run: 'fsutil 8dot3name set C: 1'
       # rust-cache hashes every installed toolchain into its key. Keep only the pinned one, so a runner image
       # with another preinstalled stable still matches main's cache.
       - if: steps.changes.outputs.rust
