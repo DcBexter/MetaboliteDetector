@@ -2,6 +2,7 @@
 //! put the new binaries in place and start them.
 
 use std::ffi::OsString;
+use std::fs::{File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -120,8 +121,9 @@ fn side(exe: &Path, suffix: &str) -> PathBuf {
     s.into()
 }
 
-/// A replaced file and where its previous version is kept.
-type Kept = (PathBuf, PathBuf);
+/// A replaced file, where its previous version is kept and the lock on that one. The lock lasts until
+/// the update is through, so another window's [`remove_old`] leaves the way back alone.
+type Kept = (PathBuf, PathBuf, Option<File>);
 
 /// Marks a kept previous file; a number that is new for each update follows. Up to 0.2.1 it was
 /// `.old`, which those versions delete as soon as they start.
@@ -134,10 +136,19 @@ pub fn remove_old(exe: &Path) {
     if !old.is_empty() {
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(10));
-            for f in old {
-                std::fs::remove_file(f).ok();
-            }
+            remove_unlocked(&old);
         });
+    }
+}
+
+/// Removes `files` except those a running update holds; a later start removes them.
+fn remove_unlocked(files: &[PathBuf]) {
+    for f in files {
+        let held = File::open(f)
+            .is_ok_and(|open| matches!(open.try_lock(), Err(TryLockError::WouldBlock)));
+        if !held {
+            std::fs::remove_file(f).ok();
+        }
     }
 }
 
@@ -205,8 +216,12 @@ fn swap(files: &[PathBuf]) -> io::Result<Vec<Kept>> {
     let mut kept = Vec::new();
     for file in files {
         let previous = side(file, &format!("{PREVIOUS}{nanos}"));
+        // Shared, so the file stays readable. Some network drives know no locks; there it goes without.
+        let lock = File::open(file)
+            .ok()
+            .filter(|f| f.try_lock_shared().is_ok());
         let swapped = std::fs::rename(file, &previous).and_then(|()| {
-            kept.push((file.clone(), previous));
+            kept.push((file.clone(), previous, lock));
             std::fs::rename(side(file, ".new"), file)
         });
         if let Err(e) = swapped {
@@ -226,7 +241,7 @@ fn both(first: &io::Error, second: &io::Error) -> io::Error {
 /// Brings back what [`swap`] kept, each file on its own: one that fails does not stop the others.
 fn roll_back(kept: &[Kept]) -> io::Result<()> {
     let mut result = Ok(());
-    for (file, previous) in kept {
+    for (file, previous, _) in kept {
         // Without a previous file the new one stays; a virus scanner may have removed that one.
         let back = std::fs::metadata(previous).and_then(|_| {
             std::fs::remove_file(file).ok();
@@ -368,7 +383,7 @@ fn write_new(archive: &[u8], targets: &mut [(&str, PathBuf, bool)]) -> io::Resul
             continue;
         };
         let new = side(target, ".new");
-        let mut out = std::fs::File::create(&new)?;
+        let mut out = File::create(&new)?;
         io::copy(&mut entry, &mut out)?;
         // The new binary keeps the mode of the one it replaces, never the archive's.
         out.set_permissions(std::fs::metadata(target)?.permissions())?;
@@ -487,6 +502,26 @@ mod tests {
         let mut found = kept_files(&exe);
         found.sort();
         assert_eq!(found, [side(&exe, ".old"), first, second]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_running_update_keeps_its_way_back() {
+        let dir = folder("held");
+        let exe = dir.join("app");
+        std::fs::write(&exe, "old").unwrap();
+        std::fs::write(side(&exe, ".new"), "new").unwrap();
+        let kept = swap(std::slice::from_ref(&exe)).unwrap();
+        // Another window starts now and cleans up.
+        remove_unlocked(&kept_files(&exe));
+        roll_back(&kept).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"old");
+        drop(kept);
+
+        std::fs::write(side(&exe, ".new"), "new").unwrap();
+        drop(swap(std::slice::from_ref(&exe)).unwrap());
+        remove_unlocked(&kept_files(&exe));
+        assert!(kept_files(&exe).is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
 

@@ -985,7 +985,8 @@ over HTTPS, and installs nothing unless the SHA-256 matches:
   app to exit, runs `msiexec /i … /passive /norestart`, removes the temp dir and starts the exe again.
 - Portable exe (anywhere else on Windows): written as `<exe>.new`, the running exe renamed to
   `<exe>.previous-<number>`, the new one moved in and started; the new version deletes the kept files 10 s after
-  its start. The number is new for each update, so this cannot hit the files of the next one. Not `.old`: versions up
+  its start. The number is new for each update, so this cannot hit the files of the next one, and the updating
+  version locks them until the new one runs, so another window leaves them alone. Not `.old`: versions up
   to 0.2.1 delete that at once, too early to go back from them.
 - Linux tar.gz: `metabolite-detector` (the running exe) and `md-cli` next to it, if present, are written as
   `<file>.new` with the mode of the file it replaces and swapped in like the portable exe only once all are written.

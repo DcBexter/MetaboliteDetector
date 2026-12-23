@@ -419,9 +419,10 @@ fn parse(bytes: &[u8]) -> Option<HashMap<String, String>> {
     ron::de::from_str(std::str::from_utf8(bytes).ok()?).ok()
 }
 
-/// Writes a temp file next to `file`, then renames it over: a crash leaves the old file whole.
+/// Writes a temp file next to `file`, then renames it over: a crash leaves the old file whole. The
+/// temp file is this process's own, so two windows never write into the same one.
 pub fn write_atomic(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = file.with_extension("ron.tmp");
+    let tmp = file.with_extension(format!("ron.{}.tmp", std::process::id()));
     let done = std::fs::File::create(&tmp)
         .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
         .and_then(|()| std::fs::rename(&tmp, file));
