@@ -8,6 +8,12 @@ Agent sessions: [session brief and hotspot files](docs/agents/session-brief.md).
 
 ## This project
 
+- Run from source (any OS with Rust, also macOS): `cargo run --release -p metabolite-detector`
+- Status and open work: the [project board](https://github.com/users/DcBexter/projects/2) and its issues
+- UI review and how the screenshots are made: [docs/ui-quality.md](docs/ui-quality.md)
+- What the old 3.3 version did (reverse-engineered): [docs/reverse-engineering/](docs/reverse-engineering/)
+- Workflow kit setup: [docs/workflow-kit.md](docs/workflow-kit.md)
+
 Layout, build and test commands: [docs/architecture.md](docs/architecture.md#layout).
 New crates go under `crates/` and inherit versions, dependencies and lints from the workspace.
 
