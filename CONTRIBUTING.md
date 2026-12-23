@@ -28,5 +28,5 @@ and describe the changes for users in `CHANGELOG.md` under `## ` + exactly that 
 update window show it; without an entry the release fails). Then tag that commit `v` + the same version (`vX.Y.Z`,
 or `vX.Y.Z-rc1` for `X.Y.Z-rc1`, so the updater sees the final release as newer) and push the tag.
 `.github/workflows/release.yml` builds the portable Windows exe, the MSI (`installer/metabolite-detector.wxs`,
-WiX 6) and the Linux tar.gz, and publishes them as a pre-release. MSI versions are numeric, so `vX.Y.Z-rc1`
+WiX 6) and the Linux tar.gz, and publishes them as a release (`vX.Y.Z-rc1` as a pre-release). MSI versions are numeric, so `vX.Y.Z-rc1`
 installs as `X.Y.Z` and replaces an installed `X.Y.Z` either way: tag no rc after its final release.
