@@ -15,7 +15,9 @@ pub struct Release {
     pub version: Version,
     /// Day of publication, `YYYY-MM-DD`.
     pub date: String,
-    /// Release page on GitHub, for the notes and a manual download.
+    /// What changed, in Markdown.
+    pub notes: String,
+    /// Release page on GitHub, for a manual download.
     pub page: String,
     /// (file name, download URL) of every asset.
     pub assets: Vec<(String, String)>,
@@ -74,6 +76,7 @@ fn release(r: &Value) -> Option<Release> {
     Some(Release {
         version,
         date: date.unwrap_or_default().to_owned(),
+        notes: r["body"].as_str().unwrap_or_default().to_owned(),
         page,
         assets,
     })
@@ -238,7 +241,7 @@ mod tests {
          "html_url": "https://github.com/x/draft", "assets": []},
         {"tag_name": "v0.2.0-rc1", "draft": false, "prerelease": true,
          "html_url": "https://github.com/DcBexter/MetaboliteDetector/releases/tag/v0.2.0-rc1",
-         "published_at": "2026-10-21T09:40:33Z",
+         "published_at": "2026-10-21T09:40:33Z", "body": "- New",
          "assets": [{"name": "SHA256SUMS.txt", "browser_download_url": "https://example/sums"}]},
         {"tag_name": "v0.1.2", "draft": false, "prerelease": true,
          "html_url": "https://github.com/x/0.1.2", "assets": []},
@@ -255,7 +258,8 @@ mod tests {
         assert_eq!(versions, ["0.2.0-rc1", "0.1.2", "0.1.1"]);
         let r = &all[0];
         assert_eq!(r.date, "2026-10-21");
-        assert_eq!(all[1].date, "");
+        assert_eq!(r.notes, "- New");
+        assert_eq!((all[1].date.as_str(), all[1].notes.as_str()), ("", ""));
         assert!(r.page.ends_with("/tag/v0.2.0-rc1"));
         assert_eq!(
             r.assets,
@@ -278,6 +282,7 @@ mod tests {
         let release = |version: &str, kind| Release {
             version: v(version),
             date: String::new(),
+            notes: String::new(),
             page: String::new(),
             assets: vec![(asset_name(kind, &v(version)), "https://example/a".into())],
         };

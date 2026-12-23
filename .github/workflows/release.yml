@@ -51,13 +51,19 @@ jobs:
               echo "::error::Tag $GITHUB_REF_NAME does not match Cargo version $cargo_v"; exit 1
             fi
           fi
+          # Users see these notes on the release page and in the app, so a tag needs an entry.
+          mkdir -p dist
+          awk -v h="## $v" '$0 == h { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > dist/NOTES.md
+          if [ "$GITHUB_REF_TYPE" = tag ] && ! grep -q '[^[:space:]]' dist/NOTES.md; then
+            echo "::error::CHANGELOG.md has no entry \"## $v\""; exit 1
+          fi
           echo "VERSION=$v" >> "$GITHUB_ENV"
           echo "MSI_VERSION=${v%%-*}" >> "$GITHUB_ENV"
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: |
           name="MetaboliteDetector-$VERSION-linux-x64"
-          mkdir -p "$name" dist
+          mkdir "$name"
           cp target/release/metabolite-detector target/release/md-cli README.md LICENSE "$name/"
           echo "$GITHUB_SHA" > "$name/COMMIT.txt"
           tar czf "dist/$name.tar.gz" "$name"
@@ -67,7 +73,6 @@ jobs:
         shell: bash
         run: |
           name="MetaboliteDetector-$VERSION-windows-x64"
-          mkdir dist
           cp target/release/metabolite-detector.exe "dist/$name-portable.exe"
           dotnet tool install --global wix --version 6.0.2
           wix build -arch x64 -d Version="$MSI_VERSION" -d BinDir=target/release \
@@ -113,4 +118,4 @@ jobs:
         run: |
           sha256sum MetaboliteDetector-* THIRD-PARTY-LICENSES.txt > SHA256SUMS.txt
           gh release create "$TAG" MetaboliteDetector-* THIRD-PARTY-LICENSES.txt SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --prerelease --title "MetaboliteDetector $TAG" --generate-notes
+            --verify-tag --prerelease --title "MetaboliteDetector $TAG" --notes-file NOTES.md

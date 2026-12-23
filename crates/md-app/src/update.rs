@@ -1,6 +1,7 @@
 //! Help → Check for updates: finds newer GitHub releases and installs one after a click (#235).
 
 mod install;
+mod notes;
 mod release;
 
 use std::path::{Path, PathBuf};
@@ -222,11 +223,9 @@ impl Updater {
         self.poll(ctx);
         let mut open = self.open;
         egui::Window::new(t("Updates", "Updates"))
-            .tool_window(ctx, 12, [380.0, 320.0])
+            .tool_window(ctx, 12, [440.0, 380.0])
             .open(&mut open)
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| self.contents(ui));
-            });
+            .show(ctx, |ui| self.contents(ui));
         // "Later" closes it from inside.
         self.open &= open;
     }
@@ -262,7 +261,14 @@ impl Updater {
                 }
                 Some(r) => {
                     let mut later = false;
-                    available(ui, r, target.is_some(), &mut chosen, &mut later);
+                    available(
+                        ui,
+                        r,
+                        &self.releases,
+                        target.is_some(),
+                        &mut chosen,
+                        &mut later,
+                    );
                     self.open &= !later;
                 }
             },
@@ -296,10 +302,13 @@ impl Updater {
         }
     }
 
-    /// An update is waiting and other versions are listed.
+    /// An update over two versions is waiting and other versions are listed.
     #[cfg(test)]
     pub fn demo() -> Self {
+        let notes = include_str!("../../../CHANGELOG.md").split("\n## ").nth(1);
+        let notes = notes.and_then(|n| n.split_once('\n')).unwrap().1;
         let release = |version: Version| Release {
+            notes: notes.into(),
             page: format!("{RELEASES_PAGE}/tag/v{version}"),
             date: "2026-12-23".into(),
             assets: Vec::new(),
@@ -308,16 +317,19 @@ impl Updater {
         Self {
             open: true,
             state: State::Checked,
-            releases: vec![release(Version::new(99, 0, 0)), release(current())],
+            releases: [Version::new(99, 0, 0), Version::new(98, 0, 0), current()]
+                .map(release)
+                .into(),
             ..Self::default()
         }
     }
 }
 
-/// The newer release `r` with its buttons.
+/// The newer release `r` with its buttons and what changed since the running version.
 fn available(
     ui: &mut egui::Ui,
     r: &Release,
+    releases: &[Release],
     installs: bool,
     chosen: &mut Option<Release>,
     later: &mut bool,
@@ -327,7 +339,7 @@ fn available(
         "Version {} ist verfügbar.",
         r.version
     ));
-    ui.hyperlink_to(t("What's new?", "Was ist neu?"), &r.page);
+    changes(ui, releases);
     ui.label(t(
         "Installing downloads the version, verifies its checksum and restarts \
          MetaboliteDetector. Unsaved results are lost.",
@@ -357,6 +369,30 @@ fn available(
     }
 }
 
+/// The notes of every version above the running one, newest first, in a small scrolling box.
+fn changes(ui: &mut egui::Ui, releases: &[Release]) {
+    let current = current();
+    let newer: Vec<_> = (releases.iter())
+        .filter(|r| r.version > current && !r.notes.trim().is_empty())
+        .collect();
+    if newer.is_empty() {
+        return;
+    }
+    ui.label(t("What's new:", "Das ist neu:"));
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        egui::ScrollArea::vertical()
+            .id_salt("changes")
+            .max_height(150.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                for r in newer {
+                    ui.hyperlink_to(tf!("Version {}", "Version {}", r.version), &r.page);
+                    notes::show(ui, &r.notes);
+                }
+            });
+    });
+}
+
 /// Every release with its date; those that fit this installation can be installed.
 fn other_versions(
     ui: &mut egui::Ui,
@@ -375,7 +411,8 @@ fn other_versions(
                  Nicht gespeicherte Ergebnisse gehen verloren.",
             ));
             let current = current();
-            egui::Grid::new("versions").num_columns(3).show(ui, |ui| {
+            let list = egui::ScrollArea::vertical().id_salt("versions").max_height(120.0);
+            list.show(ui, |ui| egui::Grid::new("versions").num_columns(3).show(ui, |ui| {
                 for r in releases {
                     ui.hyperlink_to(r.version.to_string(), &r.page);
                     ui.label(&r.date);
@@ -388,6 +425,6 @@ fn other_versions(
                     }
                     ui.end_row();
                 }
-            });
+            }));
         });
 }

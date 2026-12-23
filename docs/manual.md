@@ -38,7 +38,7 @@ the update search).
 ## Updates
 
 When the app starts, it looks for a newer version on GitHub, at most every 6 hours. If there is one, the menu bar
-shows **Update to …**. Nothing is installed without your click: **Install now** downloads the version, verifies its
+shows **Update to …**. The window behind it lists what changed since your version. Nothing is installed without your click: **Install now** downloads the version, verifies its
 checksum and restarts the app. Save your results first, unsaved ones are lost.
 
 **Help → Check for updates…** looks at once. **Install another version** in the same window goes back to an

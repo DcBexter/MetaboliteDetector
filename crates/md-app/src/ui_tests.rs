@@ -759,3 +759,15 @@ fn guided_mode_asks_folds_advanced_and_ends_in_the_expert_window() {
     h.run_steps(2);
     assert!(h.state().batch.open && !h.state().batch.saves_cmp());
 }
+
+/// The update window lists the changes of every version above the running one and of no other.
+#[test]
+fn updates_list_only_the_versions_above_the_running_one() {
+    let mut h = harness(egui::Theme::Dark);
+    h.state_mut().updater = crate::update::Updater::demo();
+    h.run_steps(3);
+    h.get_by_label("Version 99.0.0");
+    h.get_by_label("Version 98.0.0");
+    let running = concat!("Version ", env!("CARGO_PKG_VERSION"));
+    assert!(h.query_by_label(running).is_none());
+}
