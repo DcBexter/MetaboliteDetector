@@ -157,7 +157,14 @@ mod tests {
     use std::collections::{HashMap, HashSet};
 
     /// Containers hold other widgets on purpose; only the controls inside them must not overlap.
-    const CONTAINERS: [&str; 5] = ["GenericContainer", "Pane", "Window", "Unknown", "Menu"];
+    const CONTAINERS: [&str; 6] = [
+        "GenericContainer",
+        "Pane",
+        "Window",
+        "Dialog",
+        "Unknown",
+        "Menu",
+    ];
 
     /// The app with every window, dialog and panel open, each with something in it.
     fn app_with_every_window() -> App {
@@ -169,7 +176,7 @@ mod tests {
             app.isotopes.open,
         ) = (true, true, true, true);
         (app.editor.open, app.view.info_open, app.about_open) = (true, true, true);
-        app.updater = update::Updater::demo();
+        app.updater = update::Updater::demo(true);
         app.tof = crate::tof_calibration::TofWindow::demo();
         (app.statistics.open, app.mid.open) = (true, true);
         app.export_all.open = true;
@@ -496,6 +503,8 @@ mod tests {
     fn the_statistics_table_scrolls_by_its_bar() {
         let size = [1280.0, 800.0];
         let mut app = app_with_every_window();
+        // Its dialog takes every click while it is open.
+        app.updater = update::Updater::default();
         let (ctx, nodes) = draw(&mut app, size);
         // Once the table exists, close the other windows: they sit on top of the bar and take
         // the mouse.

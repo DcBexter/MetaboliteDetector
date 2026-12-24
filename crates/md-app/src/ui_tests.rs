@@ -596,10 +596,10 @@ fn screenshots() {
 fn help_shots(shots: &Shots) {
     for (theme, tag) in [(egui::Theme::Dark, "dark"), (egui::Theme::Light, "light")] {
         let mut h = harness(theme);
-        h.state_mut().updater = crate::update::Updater::demo();
+        h.state_mut().updater = crate::update::Updater::demo(true);
         h.run_steps(3);
         shots.save(&mut h, &format!("23-updates-{tag}"));
-        h.state_mut().updater.open = false;
+        h.state_mut().updater = crate::update::Updater::demo(false);
         h.state_mut().about_open = true;
         h.run_steps(3);
         shots.save(&mut h, &format!("24-about-{tag}"));
@@ -760,14 +760,14 @@ fn guided_mode_asks_folds_advanced_and_ends_in_the_expert_window() {
     assert!(h.state().batch.open && !h.state().batch.saves_cmp());
 }
 
-/// The update window lists the changes of every version above the running one and of no other.
+/// A newer version shows as a button in the menu bar, and that opens the window with its changes.
 #[test]
-fn updates_list_only_the_versions_above_the_running_one() {
+fn a_newer_version_is_on_offer() {
     let mut h = harness(egui::Theme::Dark);
-    h.state_mut().updater = crate::update::Updater::demo();
+    h.state_mut().updater = crate::update::Updater::demo(false);
     h.run_steps(3);
-    h.get_by_label("Version 99.0.0");
-    h.get_by_label("Version 98.0.0");
-    let running = concat!("Version ", env!("CARGO_PKG_VERSION"));
-    assert!(h.query_by_label(running).is_none());
+    assert!(h.query_by_label("New in 99.0.0").is_none());
+    h.get_by_label("Update to 99.0.0…").click();
+    h.run_steps(3);
+    h.get_by_label("New in 99.0.0");
 }

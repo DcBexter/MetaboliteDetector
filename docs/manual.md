@@ -42,8 +42,8 @@ shows **Update to …**. Click it to see what changed since your version. Nothin
 **Install now** downloads the new version, checks that the file is complete and unchanged, and restarts the app.
 Save your results first, unsaved ones are lost.
 
-**Help → Check for updates…** searches right away. If a new version causes trouble, open **Install another
-version** in the same window and go back to an earlier one. An app installed with the `.msi` file can go back to
+**Help → Check for updates…** searches right away. If a new version causes trouble, open **Help → Install another
+version…** and go back to an earlier one. An app installed with the `.msi` file can go back to
 0.2.2 at the earliest. If a new version does not start, the portable app and the Linux app bring back the previous
 one by themselves.
 
