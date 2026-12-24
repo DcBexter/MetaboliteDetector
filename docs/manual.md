@@ -43,9 +43,13 @@ shows **Version … is here**. Click it to see what changed since your version. 
 Save your results first, unsaved ones are lost.
 
 **Help → Check for updates…** searches right away. If a new version causes trouble, open **Help → Install another
-version…** and go back to an earlier one. An installed app can go back to 0.2.4 at the
-earliest, the portable one to any version. If a new version does not start, the portable app and the Linux app bring back the previous
-one by themselves.
+version…** and go back to an earlier one. An installed app can go back to 0.2.4 at the earliest, the portable one to
+any version. If a new version does not start, the portable app and the Linux app bring back the previous one by
+themselves.
+
+An app installed for all users (under `Program Files`) cannot replace itself. Download `MetaboliteDetector-Setup.exe`
+of the version you want from the [releases page](https://github.com/DcBexter/MetaboliteDetector/releases) and run it as
+an administrator.
 
 ## Load runs
 
