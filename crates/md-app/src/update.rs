@@ -302,8 +302,8 @@ fn previous_files(exe: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Whether an installer put this program here, and then whether it did for all users: the setup and
-/// the MSI before it install into `<LocalAppData>\Programs`, the MSI with `ALLUSERS=1` into `<ProgramFiles>`.
+/// Whether an installer put this program here, and then whether it did for all users. The setup
+/// registers its folder; the MSI installs into `<LocalAppData>\Programs`, with `ALLUSERS=1` into `<ProgramFiles>`.
 fn installed_for_all_users() -> Option<bool> {
     if !PUBLISHED || !cfg!(windows) {
         return None;
@@ -312,16 +312,34 @@ fn installed_for_all_users() -> Option<bool> {
     let exe = std::env::current_exe().ok()?;
     installed_in(
         &exe.to_string_lossy(),
-        exe.with_file_name("unins000.exe").exists(),
+        [(registered_dir(true), true), (registered_dir(false), false)],
         env("LOCALAPPDATA").as_deref(),
         env("ProgramFiles").as_deref(),
     )
 }
 
-/// `own_uninstaller`: the one of the setup lies beside the exe, so another folder was chosen in the setup.
+/// The folder the setup (`packaging/windows.iss`) registered for all users or for this one.
+#[cfg(windows)]
+fn registered_dir(all_users: bool) -> Option<String> {
+    let root = if all_users {
+        windows_registry::LOCAL_MACHINE
+    } else {
+        windows_registry::CURRENT_USER
+    };
+    root.open(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{0F1BAA10-409F-4E31-9643-8003B9458FCC}_is1")
+        .and_then(|key| key.get_string("InstallLocation"))
+        .ok()
+}
+
+#[cfg(not(windows))]
+fn registered_dir(_: bool) -> Option<String> {
+    None
+}
+
+/// `registered`: the folders the setup registered, each with whether it is for all users.
 fn installed_in(
     exe: &str,
-    own_uninstaller: bool,
+    registered: [(Option<String>, bool); 2],
     local_app_data: Option<&str>,
     program_files: Option<&str>,
 ) -> Option<bool> {
@@ -331,10 +349,15 @@ fn installed_in(
     let installed = |base: Option<&str>, sub: &str| {
         base.is_some_and(|b| !b.is_empty() && dir == format!("{}/{sub}", norm(b)))
     };
+    for (registered_dir, all_users) in registered {
+        if registered_dir.is_some_and(|d| norm(&d) == dir) {
+            return Some(all_users);
+        }
+    }
     if installed(program_files, "metabolitedetector") {
         return Some(true);
     }
-    (own_uninstaller || installed(local_app_data, "programs/metabolitedetector")).then_some(false)
+    installed(local_app_data, "programs/metabolitedetector").then_some(false)
 }
 
 /// Runs the setup from a fresh temp dir through a hidden helper that waits for this app to exit,
@@ -409,7 +432,7 @@ mod tests {
     fn an_installed_program_is_known_by_its_folder() {
         let local = Some(r"C:\Users\Ana\AppData\Local");
         let pf = Some(r"C:\Program Files\");
-        let k = |exe| installed_in(exe, false, local, pf);
+        let k = |exe| installed_in(exe, [(None, true), (None, false)], local, pf);
         for (exe, want) in [
             (
                 r"C:\Users\Ana\AppData\Local\Programs\MetaboliteDetector\metabolite-detector.exe",
@@ -435,10 +458,15 @@ mod tests {
         ] {
             assert_eq!(k(exe), want, "{exe}");
         }
-        assert_eq!(installed_in(r"D:\md.exe", false, None, None), None);
-        // Another folder chosen in the setup.
-        let exe = r"D:\Lab\metabolite-detector.exe";
-        assert_eq!(installed_in(exe, true, local, pf), Some(false));
+        // Another folder chosen in the setup, for all users or for one.
+        let lab = || Some(r"D:\Lab\".to_owned());
+        let k = |exe, all, one| installed_in(exe, [(all, true), (one, false)], local, pf);
+        let exe = r"d:\lab\metabolite-detector.exe";
+        assert_eq!(k(exe, lab(), None), Some(true));
+        assert_eq!(k(exe, None, lab()), Some(false));
+        // A portable copy elsewhere stays portable, also beside another program's uninstaller.
+        assert_eq!(k(r"D:\Tools\md.exe", lab(), lab()), None);
+        assert_eq!(k(r"D:\md.exe", None, None), None);
     }
 
     #[test]

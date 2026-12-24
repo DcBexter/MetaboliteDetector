@@ -25,6 +25,7 @@ ron = "0.12"
 rust-bausteine = { git = "https://github.com/DcBexter/rust-bausteine", tag = "v0.4.2", features = ["update"] }
 serde_json = "1.0.154"
 sys-locale = "0.3.2"
+windows-registry = "0.6"
 thiserror = "2.0.21"
 winresource = "0.1.34"
 

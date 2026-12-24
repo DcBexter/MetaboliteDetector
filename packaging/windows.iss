@@ -12,6 +12,8 @@
 [Setup]
 ; For all users: MetaboliteDetector-Setup.exe /ALLUSERS
 PrivilegesRequiredOverridesAllowed=commandline
+; Once the MSI is gone, cancelling would leave no version at all.
+AllowCancelDuringInstall=no
 
 [Dirs]
 ; Over the MSI the folder is there already, and the setup would leave it behind when it is removed.

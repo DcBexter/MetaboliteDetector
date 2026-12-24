@@ -21,6 +21,8 @@ sys-locale.workspace = true
 # PowerShell -EncodedCommand for the setup helper of an update; already in the tree through ureq.
 [target.'cfg(windows)'.dependencies]
 base64.workspace = true
+# The folder the setup registered, to tell an installed program from a portable one.
+windows-registry.workspace = true
 
 # The icon and the name in the exe file.
 [target.'cfg(windows)'.build-dependencies]
