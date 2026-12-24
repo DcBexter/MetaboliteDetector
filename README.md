@@ -11,8 +11,6 @@
 <p align="center"><b>Find, identify and quantify substances in GC/MS measurements</b><br>
 For Windows and Linux, in English and German</p>
 
-<p align="center"><img src="https://raw.githubusercontent.com/DcBexter/MetaboliteDetector/main/docs/images/main-window.png" alt="Main window: three runs overlaid, a deconvoluted component and its library hits" width="800"></p>
-
 A fast rewrite of MetaboliteDetector 3.3. It opens your old files and needs neither R nor Qt.
 
 ## Download
@@ -43,6 +41,19 @@ Everything else, with pictures: **[Manual](https://github.com/DcBexter/Metabolit
 - **Libraries:** `.mdlib`, `.lbr`, AMDIS `.msl`, NIST `.msp` and `.sdf`
 
 No data of your own yet? The manual shows how to get [15 example runs](https://github.com/DcBexter/MetaboliteDetector/blob/main/docs/manual.md#example-data).
+
+## A closer look
+
+<table>
+<tr>
+<td width="50%" align="center"><img src="https://raw.githubusercontent.com/DcBexter/MetaboliteDetector/main/docs/images/main-window.png" alt="Main window: five runs overlaid, the peaks named Valine, Glycerol and Leucine, and the details of Leucine beside them"><br><b>Names on the peaks</b><br>Overlay your runs and see at once which substances are in them.</td>
+<td width="50%" align="center"><img src="https://raw.githubusercontent.com/DcBexter/MetaboliteDetector/main/docs/images/spectrum-match.png" alt="Measured spectrum of Glycine above, the library spectrum mirrored below"><br><b>Check every match</b><br>Your spectrum against the library: you see for yourself whether a hit is right.</td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="https://raw.githubusercontent.com/DcBexter/MetaboliteDetector/main/docs/images/batch-results.png" alt="Batch quantification: a table of 9 substances in 15 runs"><br><b>All runs in one table</b><br>Quantify a whole series in one go and take the table to Excel.</td>
+<td width="50%" align="center"><img src="https://raw.githubusercontent.com/DcBexter/MetaboliteDetector/main/docs/images/statistics-pca.png" alt="PCA plot of 15 runs, coloured by time point; early and late runs lie apart"><br><b>Statistics included</b><br>PCA, box plots and p-values show which groups differ, without another program.</td>
+</tr>
+</table>
 
 ---
 

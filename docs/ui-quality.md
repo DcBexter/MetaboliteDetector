@@ -18,8 +18,10 @@ This test needs the example data (`example-data/fetch.*`) and a GPU. It writes `
 - one `*.unnamed.txt` per PNG, listing the inputs a screen reader cannot name.
 
 Pixels differ between GPUs and operating systems, so the images are never committed, except the copies the
-README shows in `docs/images/` (dark set; recopy them when a shown screen changes). Compare them by eye
-before and after a change.
+manual shows in `docs/images/` (dark set; recopy them when a shown screen changes). Compare them by eye
+before and after a change. The README gallery (`main-window`, `spectrum-match`, `batch-results`,
+`statistics-pca`) shows real results instead of the test's made-up library and quantities: the example runs with
+their `library.txt`, **Minimum ions per component** 5 and the time points of `samples.txt` as groups.
 
 `every_ui_symbol_has_a_glyph` runs in CI. It fails when a UI string uses a symbol that no bundled font
 can draw.
