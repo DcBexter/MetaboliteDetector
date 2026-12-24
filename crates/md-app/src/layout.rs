@@ -234,6 +234,10 @@ mod tests {
         };
         // Two replicate groups, by the last digit of the file name, for the statistics table.
         app.batch.settings.replicates = r"_\d(\d)\.cdf$".into();
+        app.batch.sample_table(
+            "samples.txt",
+            "CDF_FILE\tMEASUREMENT_DAY\tTIME_POINT\n7235eg08.cdf\t7235\t1\n",
+        );
         app.statistics.compare("0", "1");
         app.batch
             .finished(lib, [60.0, 61.0, 70.0, 71.0].map(found).into());
@@ -405,6 +409,7 @@ mod tests {
             "Mass isotopomer distributions",
             "Library hits",
             "a_long_run_name_from_the_lab_60.cdf",
+            "TIME_POINT",
         ];
         if crate::lang::de() {
             // The titles are German; at least the windows of `windows_open_beside_the_run_list_and_apart`.
@@ -412,7 +417,11 @@ mod tests {
             assert!(windows.count() >= 12, "German: windows not drawn");
         }
         // Data names are the same in both languages; window titles only in English.
-        let data = ["Substance 0", "a_long_run_name_from_the_lab_60.cdf"];
+        let data = [
+            "Substance 0",
+            "a_long_run_name_from_the_lab_60.cdf",
+            "TIME_POINT",
+        ];
         for title in (shown.into_iter()).filter(|t| !crate::lang::de() || data.contains(t)) {
             let drawn = nodes
                 .names
