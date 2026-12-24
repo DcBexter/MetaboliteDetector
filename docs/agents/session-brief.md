@@ -25,7 +25,7 @@ specific to it; the rest is here. Shared rules live in the workflow kit and are 
 ## Flow
 
 1. `node .vendor/workflow-kit/scripts/board.mjs start ISSUE` (only for issues in Ready), then work on the branch it opens.
-   In a fresh worktree run `node scripts/link-example-data.mjs` before testing (isolated worktrees block PowerShell, cmd and WSL; `.ps1`/`.sh` do the same): without the example data the golden tests
+   In a fresh worktree run `node scripts/link-example-data.mjs` before testing: without the example data the golden tests
    only print "skipped" and stay green.
 2. `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` are green. A UI change also
    gets the screenshot check from the [UI checklist](../ui-quality.md). It runs locally after `node scripts/link-example-data.mjs`:

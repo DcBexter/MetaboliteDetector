@@ -52,8 +52,8 @@ authorization, privacy, integrity and attribution; keep secrets out of clients/l
 
 Follow the shared engineering rules for the smallest complete change. Run focused
 behavior and required issue/CI checks; never weaken acceptance or equate mocks with
-live proof. Commit the kit's required managed outputs: provider skills, companions,
-hook definitions and discovery, verified against pinned sources. Keep personal
+live proof. Agent skills and hooks (`.agents`, `.claude`, `.codex`) stay
+local: never commit them here, even where the kit asks for it. Keep personal
 snapshots, private artifacts, caches and replaced copies out of commits.
 Record blocker/recovery and preserve
 branch/PR. Merge requires completed automatic reviews (or a disclosed

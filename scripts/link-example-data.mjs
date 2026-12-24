@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Links the main checkout's example data into this worktree (junction on Windows, symlink elsewhere),
-// so golden tests do not skip. Same as link-example-data.ps1/.sh, but runs where only node is allowed.
+// so golden tests do not skip.
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, symlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
