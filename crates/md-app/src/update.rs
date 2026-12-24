@@ -18,7 +18,7 @@ const PUBLISHED: bool = !cfg!(debug_assertions) && cfg!(target_arch = "x86_64");
 /// `format!` in the language of the library.
 macro_rules! text {
     ($en:literal, $de:literal $(, $arg:expr)* $(,)?) => {
-        if GERMAN.load(Relaxed) { format!($de $(, $arg)*) } else { format!($en $(, $arg)*) }
+        if german() { format!($de $(, $arg)*) } else { format!($en $(, $arg)*) }
     };
 }
 
@@ -70,8 +70,17 @@ const PROGRAM: Program = Program {
 /// The language for the library, which also asks from its worker thread; [`crate::lang`] is per thread.
 static GERMAN: AtomicBool = AtomicBool::new(false);
 
+/// Tests in both languages run at the same time, each in its own thread.
+fn german() -> bool {
+    if cfg!(test) {
+        crate::lang::de()
+    } else {
+        GERMAN.load(Relaxed)
+    }
+}
+
 fn translate(english: &'static str) -> &'static str {
-    let german = GERMAN.load(Relaxed);
+    let german = german();
     let pick = |en, de| if german { de } else { en };
     match english {
         "The program loads the new version and then starts again by itself. All settings are kept." => {
