@@ -1,5 +1,5 @@
 <!-- Windows installer (WiX 6), built by .github/workflows/release.yml:
-     wix build -arch x64 -d Version=X.Y.Z -d BinDir=target/release installer/metabolite-detector.wxs -->
+     wix build -arch x64 -d Version=X.Y.Z -d BinDir=target/release packaging/metabolite-detector.wxs -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <!-- Keep the UpgradeCode forever: it lets a new version replace the installed one. -->
   <Package Name="MetaboliteDetector" Manufacturer="MetaboliteDetector" Version="$(Version)"
@@ -12,7 +12,7 @@
     <MajorUpgrade AllowDowngrades="yes" />
     <MediaTemplate EmbedCab="yes" />
     <!-- The icon in the list of installed apps; the shortcuts show the one in the exe. -->
-    <Icon Id="AppIcon" SourceFile="assets\icon.ico" />
+    <Icon Id="AppIcon" SourceFile="packaging\icon.ico" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
 
     <StandardDirectory Id="ProgramFiles64Folder">

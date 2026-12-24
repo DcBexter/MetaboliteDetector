@@ -984,8 +984,10 @@ An installed program (exe in `%LocalAppData%\Programs\MetaboliteDetector`) updat
 so md-cli beside it is replaced too: saved to a fresh temp dir; a hidden PowerShell (`-EncodedCommand`, paths as
 environment variables) waits for the app to exit, runs the setup with `/SILENT /CURRENTUSER /NORESTART`, removes the
 temp dir and starts the exe again. The setup exists from 0.2.4 on, so older versions are not offered there. In
-`%ProgramFiles%\MetaboliteDetector` (MSI with `ALLUSERS=1`) the app only points to the setup. Versions up to 0.2.3
+`%ProgramFiles%\MetaboliteDetector` (MSI with `ALLUSERS=1`, setup with `/ALLUSERS`) the app only points to the setup. Versions up to 0.2.3
 look for `MetaboliteDetector-<version>-windows-x64.msi`, so 0.2.4 is published with the MSI as well.
+The setup (`packaging/windows.iss`) removes an MSI installation before it copies its files. Without administrator rights
+it leaves an installation for all users alone and offers to start itself again with `/ALLUSERS`.
 `scripts/third_party_licenses.py` writes the licence texts the About window links to.
 
 ## Build and test

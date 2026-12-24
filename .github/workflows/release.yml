@@ -1,12 +1,12 @@
 name: Release
-# Builds the app and md-cli for Windows (portable exe and MSI installer) and Linux (tar.gz).
+# Builds the app and md-cli for Windows (portable exe, setup, and the MSI that versions up to 0.2.3 look for) and Linux (tar.gz).
 # A version tag (v*) publishes them as a GitHub release, vX.Y.Z-rc1 as a pre-release; the tagged commit must already contain this file.
 # PRs that change the release files only build, so the packaging is tested before a tag.
 on:
   push:
     tags: ['v*']
   pull_request:
-    paths: [.github/workflows/release.yml, installer/**, scripts/third_party_licenses.py]
+    paths: [.github/workflows/release.yml, packaging/**, scripts/third_party_licenses.py]
 permissions:
   contents: read
 concurrency:
@@ -30,6 +30,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      # The part of the setup that all programs share.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: runner.os == 'Windows'
+        with:
+          repository: DcBexter/rust-bausteine
+          ref: af0d94923e9943b56c35e2b5b119b5ac95abd965
+          path: .gemeinsam
           persist-credentials: false
       # Installs the toolchain pinned in rust-toolchain.toml.
       - run: rustup toolchain install
@@ -80,10 +88,16 @@ jobs:
           cp target/release/metabolite-detector.exe "dist/$name-portable.exe"
           dotnet tool install --global wix --version 6.0.2
           wix build -arch x64 -d Version="$MSI_VERSION" -d BinDir=target/release \
-            installer/metabolite-detector.wxs -o "dist/$name.msi"
+            packaging/metabolite-detector.wxs -o "dist/$name.msi"
           wix build -arch x64 -d Version=99.0.0 -d BinDir=target/release \
-            installer/metabolite-detector.wxs -o newer.msi
+            packaging/metabolite-detector.wxs -o newer.msi
           rm dist/*.wixpdb
+          python scripts/third_party_licenses.py target/LIZENZEN.txt
+          iscc='/c/Program Files (x86)/Inno Setup 6/ISCC.exe'
+          export MSYS_NO_PATHCONV=1
+          "$iscc" /Q /DVersion=99.0.0 packaging/windows.iss
+          mv dist/MetaboliteDetector-Setup.exe newer-Setup.exe
+          "$iscc" /Q "/DVersion=$VERSION" packaging/windows.iss
       # The app offers earlier versions, so an MSI must also replace a newer one.
       - name: Install over a newer version
         if: runner.os == 'Windows'
@@ -97,6 +111,12 @@ jobs:
           $installed = @(Get-ItemProperty $uninstallKeys -ErrorAction Ignore | Where-Object DisplayName -eq 'MetaboliteDetector')
           $installed | Format-List DisplayName, DisplayVersion
           if ($installed.Count -ne 1 -or $installed[0].DisplayVersion -ne $env:MSI_VERSION) { throw 'The MSI did not replace the newer version' }
+          $process = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/x `"$msiPath`" /qn /norestart"
+          if ($process.ExitCode) { throw "Removing the MSI ended with $($process.ExitCode)" }
+      - name: Try the setup
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        run: packaging/pruefen.ps1 dist/MetaboliteDetector-Setup.exe newer-Setup.exe $env:VERSION
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}

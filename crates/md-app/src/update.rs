@@ -55,8 +55,8 @@ const PROGRAM: Program = Program {
             install: |data| {
                 if installed_for_all_users() == Some(true) {
                     return Err(text!(
-                        "This program is installed for all users, so it cannot replace itself. Please download MetaboliteDetector-Setup.exe from {REPO}/releases and run it as an administrator.",
-                        "Das Programm ist für alle Benutzer installiert und kann sich deshalb nicht selbst ersetzen. Bitte MetaboliteDetector-Setup.exe von {REPO}/releases herunterladen und als Administrator ausführen."
+                        "This program is installed for all users, so it cannot replace itself. Please download MetaboliteDetector-Setup.exe from {REPO}/releases and start it. It asks for administrator rights.",
+                        "Das Programm ist für alle Benutzer installiert und kann sich deshalb nicht selbst ersetzen. Bitte MetaboliteDetector-Setup.exe von {REPO}/releases herunterladen und starten. Es fragt nach Administratorrechten."
                     ));
                 }
                 let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -300,15 +300,19 @@ fn installed_for_all_users() -> Option<bool> {
         return None;
     }
     let env = |k| std::env::var(k).ok();
+    let exe = std::env::current_exe().ok()?;
     installed_in(
-        &std::env::current_exe().ok()?.to_string_lossy(),
+        &exe.to_string_lossy(),
+        exe.with_file_name("unins000.exe").exists(),
         env("LOCALAPPDATA").as_deref(),
         env("ProgramFiles").as_deref(),
     )
 }
 
+/// `own_uninstaller`: the one of the setup lies beside the exe, so another folder was chosen in the setup.
 fn installed_in(
     exe: &str,
+    own_uninstaller: bool,
     local_app_data: Option<&str>,
     program_files: Option<&str>,
 ) -> Option<bool> {
@@ -318,10 +322,10 @@ fn installed_in(
     let installed = |base: Option<&str>, sub: &str| {
         base.is_some_and(|b| !b.is_empty() && dir == format!("{}/{sub}", norm(b)))
     };
-    if installed(local_app_data, "programs/metabolitedetector") {
-        return Some(false);
+    if installed(program_files, "metabolitedetector") {
+        return Some(true);
     }
-    installed(program_files, "metabolitedetector").then_some(true)
+    (own_uninstaller || installed(local_app_data, "programs/metabolitedetector")).then_some(false)
 }
 
 /// Runs the setup from a fresh temp dir through a hidden helper that waits for this app to exit,
@@ -396,7 +400,7 @@ mod tests {
     fn an_installed_program_is_known_by_its_folder() {
         let local = Some(r"C:\Users\Ana\AppData\Local");
         let pf = Some(r"C:\Program Files\");
-        let k = |exe| installed_in(exe, local, pf);
+        let k = |exe| installed_in(exe, false, local, pf);
         for (exe, want) in [
             (
                 r"C:\Users\Ana\AppData\Local\Programs\MetaboliteDetector\metabolite-detector.exe",
@@ -422,7 +426,10 @@ mod tests {
         ] {
             assert_eq!(k(exe), want, "{exe}");
         }
-        assert_eq!(installed_in(r"D:\md.exe", None, None), None);
+        assert_eq!(installed_in(r"D:\md.exe", false, None, None), None);
+        // Another folder chosen in the setup.
+        let exe = r"D:\Lab\metabolite-detector.exe";
+        assert_eq!(installed_in(exe, true, local, pf), Some(false));
     }
 
     #[test]
