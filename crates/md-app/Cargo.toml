@@ -7,18 +7,18 @@ license.workspace = true
 [dependencies]
 # Saves egui's memory (panel sizes, window positions) and the window geometry with our settings (#253).
 eframe = { workspace = true, features = ["persistence"] }
-egui-app-update.workspace = true
 egui_extras.workspace = true
 egui_plot.workspace = true
 md-core.workspace = true
 png.workspace = true
 rfd.workspace = true
 ron.workspace = true
+rust-bausteine.workspace = true
 serde_json.workspace = true
 # The system language for the UI default (S8); already in the tree through winit.
 sys-locale.workspace = true
 
-# PowerShell -EncodedCommand for the MSI update helper; already in the tree through ureq.
+# PowerShell -EncodedCommand for the setup helper of an update; already in the tree through ureq.
 [target.'cfg(windows)'.dependencies]
 base64.workspace = true
 

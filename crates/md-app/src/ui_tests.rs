@@ -767,7 +767,7 @@ fn a_newer_version_is_on_offer() {
     h.state_mut().updater = crate::update::Updater::demo(false);
     h.run_steps(3);
     assert!(h.query_by_label("New in 99.0.0").is_none());
-    h.get_by_label("Update to 99.0.0…").click();
+    h.get_by_label("Version 99.0.0 is here").click();
     h.run_steps(3);
     h.get_by_label("New in 99.0.0");
 }

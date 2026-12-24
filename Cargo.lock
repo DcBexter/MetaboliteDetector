@@ -986,8 +986,8 @@ dependencies = [
 
 [[package]]
 name = "egui-app-update"
-version = "0.1.1"
-source = "git+https://github.com/DcBexter/egui-app-update?tag=v0.1.1#5541a470166a5983ed56131e35dbf02a21bd47e0"
+version = "0.2.0"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.2.0#97fc3135d0e08635129e8be989bb10fca672dca3"
 dependencies = [
  "egui",
  "serde",
@@ -2147,7 +2147,6 @@ version = "0.2.4"
 dependencies = [
  "base64",
  "eframe",
- "egui-app-update",
  "egui_extras",
  "egui_kittest",
  "egui_plot",
@@ -2155,6 +2154,7 @@ dependencies = [
  "png",
  "rfd",
  "ron",
+ "rust-bausteine",
  "serde_json",
  "sys-locale",
  "winresource",
@@ -3252,6 +3252,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "rust-bausteine"
+version = "0.2.0"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.2.0#97fc3135d0e08635129e8be989bb10fca672dca3"
+dependencies = [
+ "egui-app-update",
 ]
 
 [[package]]

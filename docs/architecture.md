@@ -14,7 +14,7 @@ The old Qt5/C++ version (3.3, 2020) is the behavioural reference; its features a
 | UI language | `sys-locale`, app only | The system language as the default (S8); already in the tree through winit. See [UI language](#ui-language). |
 | NetCDF | `netcdf3` (pure Rust) | ANDI-MS files are NetCDF-3; no libnetcdf/HDF5 C dependency to ship on Windows. |
 | Parallelism | rayon | Data-parallel loops over scans, ions and files. |
-| Updates | [egui-app-update](https://github.com/DcBexter/egui-app-update), app only | Shared by the maintainer's egui programs: looks for releases on GitHub, verifies the download, exchanges the binaries and shows the windows. See [Updates](#updates). |
+| Updates | [rust-bausteine](https://github.com/DcBexter/rust-bausteine), app only | Shared by the maintainer's egui programs: looks for releases on GitHub, verifies the download, exchanges the binaries and shows the windows. See [Updates](#updates). |
 | R console | Not ported directly | RInside tied the old app to a Linux R install. Decision (#26): no embedded R. The batch table exports as CSV (`Table::write_csv`, shared by app and md-cli) and `scripts/r/load_results.R` loads it as `data` like the old console. Optional embedded scripting later. |
 | Search cutoff | LS_CUTOFF everywhere, also the main window | one rule; hits below are not kept, lowering the cutoff re-runs the identification; applies to the NIST list too (#399) |
 
@@ -970,7 +970,7 @@ meaning and default); non-empty old range lists are not decoded. `rc_lib_file`, 
 ## Updates
 
 `crates/md-app/src/update.rs` (Help menu, #235) tells the library
-[egui-app-update](https://github.com/DcBexter/egui-app-update) the file names, the texts and the settings of this
+[rust-bausteine](https://github.com/DcBexter/rust-bausteine) the file names, the texts and the settings of this
 program; its README describes the search, the check of the download, the exchange of the binaries and the way back
 if the new version does not start. The check at start runs at most every 6 hours. Release builds only: debug builds
 never check on their own and never install. The library compares the SHA-256 that GitHub gives for each file;
@@ -980,11 +980,13 @@ Settings: `update.txt` (`auto=1`, `last_check=<unix s>`, `found` and `notes` of 
 `%APPDATA%\MetaboliteDetector` or `$XDG_CONFIG_HOME/metabolite-detector` (else `~/.config/metabolite-detector`).
 A known update shows at every start, also offline, until it is installed.
 
-Only the MSI is installed by our own code (exe in `%LocalAppData%\Programs\MetaboliteDetector` or, with `ALLUSERS=1`,
-`%ProgramFiles%\MetaboliteDetector`): saved to a fresh temp dir; a hidden PowerShell (`-EncodedCommand`, paths as
-environment variables) waits for the app to exit, runs `msiexec /i … /passive /norestart`, removes the temp dir and
-starts the exe again. MSIs allow an earlier version from 0.2.2 on (`AllowDowngrades`), so older ones are not offered to
-an MSI installation. `scripts/third_party_licenses.py` writes the licence texts the About window links to.
+An installed program (exe in `%LocalAppData%\Programs\MetaboliteDetector`) updates through `MetaboliteDetector-Setup.exe`,
+so md-cli beside it is replaced too: saved to a fresh temp dir; a hidden PowerShell (`-EncodedCommand`, paths as
+environment variables) waits for the app to exit, runs the setup with `/SILENT /CURRENTUSER /NORESTART`, removes the
+temp dir and starts the exe again. The setup exists from 0.2.4 on, so older versions are not offered there. In
+`%ProgramFiles%\MetaboliteDetector` (MSI with `ALLUSERS=1`) the app only points to the setup. Versions up to 0.2.3
+look for `MetaboliteDetector-<version>-windows-x64.msi`, so 0.2.4 is published with the MSI as well.
+`scripts/third_party_licenses.py` writes the licence texts the About window links to.
 
 ## Build and test
 

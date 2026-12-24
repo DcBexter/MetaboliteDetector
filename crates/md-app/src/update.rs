@@ -1,19 +1,26 @@
 //! Help → Check for updates (#235): the search, the windows and the exchange of the program come from
-//! egui-app-update. Here is what this program tells it, its settings file and the installation as MSI.
+//! rust-bausteine. Here is what this program tells it, its settings file and the update of an installed program through the setup.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
 
 use eframe::egui;
-use egui_app_update::{Event, Program, Settings, Special, TEXTS};
+use rust_bausteine::update::{Event, Program, Settings, Special, TEXTS};
 
-use crate::lang::{t, tf};
+use crate::lang::t;
 use crate::shortcuts::REPO;
 
 /// Release builds for x64 only: a debug build would overwrite cargo's own binaries, and nothing else
 /// is published.
 const PUBLISHED: bool = !cfg!(debug_assertions) && cfg!(target_arch = "x86_64");
+
+/// `format!` in the language of the library.
+macro_rules! text {
+    ($en:literal, $de:literal $(, $arg:expr)* $(,)?) => {
+        if GERMAN.load(Relaxed) { format!($de $(, $arg)*) } else { format!($en $(, $arg)*) }
+    };
+}
 
 const PROGRAM: Program = Program {
     name: "MetaboliteDetector",
@@ -41,13 +48,19 @@ const PROGRAM: Program = Program {
     start_args: &[],
     terminal: false,
     special: || {
-        msi_for_all_users().map(|_| Special {
-            file: "MetaboliteDetector-{version}-windows-x64.msi",
-            // MSIs before that refuse to replace a newer version.
-            oldest: "0.2.2",
+        installed_for_all_users().map(|_| Special {
+            file: "MetaboliteDetector-Setup.exe",
+            // The first version with a setup; before that there was an MSI.
+            oldest: "0.2.4",
             install: |data| {
+                if installed_for_all_users() == Some(true) {
+                    return Err(text!(
+                        "This program is installed for all users, so it cannot replace itself. Please download MetaboliteDetector-Setup.exe from {REPO}/releases and run it as an administrator.",
+                        "Das Programm ist für alle Benutzer installiert und kann sich deshalb nicht selbst ersetzen. Bitte MetaboliteDetector-Setup.exe von {REPO}/releases herunterladen und als Administrator ausführen."
+                    ));
+                }
                 let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-                install_msi(&data, msi_for_all_users() == Some(true), &exe)
+                run_setup(&data, &exe)
             },
         })
     },
@@ -77,15 +90,8 @@ fn translate(english: &'static str) -> &'static str {
     }
 }
 
-/// `format!` in the language of the library.
-macro_rules! text {
-    ($en:literal, $de:literal $(, $arg:expr)* $(,)?) => {
-        if GERMAN.load(Relaxed) { format!($de $(, $arg)*) } else { format!($en $(, $arg)*) }
-    };
-}
-
 pub struct Updater {
-    library: egui_app_update::Updater,
+    library: rust_bausteine::update::Updater,
     settings: Settings,
     /// `update.txt` in the user config dir; `None` until `start` (tests) or without one.
     file: Option<PathBuf>,
@@ -94,7 +100,7 @@ pub struct Updater {
 impl Default for Updater {
     fn default() -> Self {
         Self {
-            library: egui_app_update::Updater::new(PROGRAM),
+            library: rust_bausteine::update::Updater::new(PROGRAM),
             settings: Settings::default(),
             file: None,
         }
@@ -143,8 +149,8 @@ impl Updater {
         if let Ok(exe) = std::env::current_exe() {
             remove_previous(&exe);
         }
-        // Debug builds never check on their own, so `cargo run` stays offline.
-        let off = self.settings.off || cfg!(debug_assertions);
+        // Debug builds never check on their own, so `cargo run` stays offline; neither does a system without a release.
+        let off = self.settings.off || !PUBLISHED;
         let settings = Settings {
             off,
             ..self.settings.clone()
@@ -162,23 +168,8 @@ impl Updater {
 
     /// The menu bar button that opens the window, shown only while a newer version is known.
     pub fn notice(&mut self, ui: &mut egui::Ui) {
-        let Some(version) = self.library.newer(&self.settings) else {
-            return;
-        };
-        let text = tf!("Update to {version}…", "Update auf {version}…");
-        let fill = ui.visuals().selection.bg_fill;
-        let button =
-            egui::Button::new(egui::RichText::new(text).color(ui.visuals().selection.stroke.color));
-        if ui
-            .add(button.fill(fill))
-            .on_hover_text(t(
-                "A newer version is available; nothing is installed without your click",
-                "Eine neuere Version ist verfügbar; ohne Ihren Klick wird nichts installiert",
-            ))
-            .clicked()
-        {
-            self.library.open_newer();
-        }
+        GERMAN.store(crate::lang::de(), Relaxed);
+        self.library.button(ui, &self.settings);
     }
 
     pub fn menu(&mut self, ui: &mut egui::Ui) {
@@ -302,21 +293,21 @@ fn previous_files(exe: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Whether the MSI put this program here, and then whether it did for all users: it installs into
-/// `<LocalAppData>\Programs` (per user) or `<ProgramFiles>` (per machine, `ALLUSERS=1`).
-fn msi_for_all_users() -> Option<bool> {
+/// Whether an installer put this program here, and then whether it did for all users: the setup and
+/// the MSI before it install into `<LocalAppData>\Programs`, the MSI with `ALLUSERS=1` into `<ProgramFiles>`.
+fn installed_for_all_users() -> Option<bool> {
     if !PUBLISHED || !cfg!(windows) {
         return None;
     }
     let env = |k| std::env::var(k).ok();
-    installed_by_msi(
+    installed_in(
         &std::env::current_exe().ok()?.to_string_lossy(),
         env("LOCALAPPDATA").as_deref(),
         env("ProgramFiles").as_deref(),
     )
 }
 
-fn installed_by_msi(
+fn installed_in(
     exe: &str,
     local_app_data: Option<&str>,
     program_files: Option<&str>,
@@ -333,40 +324,39 @@ fn installed_by_msi(
     installed(program_files, "metabolitedetector").then_some(true)
 }
 
-/// Runs the MSI from a fresh temp dir through a hidden helper that waits for this app to exit,
-/// then starts the installed exe again.
-fn install_msi(data: &[u8], all_users: bool, exe: &Path) -> Result<(), String> {
+/// Runs the setup from a fresh temp dir through a hidden helper that waits for this app to exit,
+/// then starts the installed exe again. The setup also replaces md-cli and removes an MSI installation.
+fn run_setup(data: &[u8], exe: &Path) -> Result<(), String> {
     let nanos = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH))
         .map_or(0, |d| d.as_nanos());
     let dir = std::env::temp_dir().join(format!(
         "MetaboliteDetector-update-{}-{nanos}",
         std::process::id()
     ));
-    let msi = dir.join("MetaboliteDetector.msi");
+    let setup = dir.join("MetaboliteDetector-Setup.exe");
     std::fs::create_dir(&dir)
-        .and_then(|()| std::fs::write(&msi, data))
+        .and_then(|()| std::fs::write(&setup, data))
         .map_err(|e| {
             text!(
                 "Could not save {}: {e}",
                 "{} konnte nicht gespeichert werden: {e}",
-                msi.display()
+                setup.display()
             )
         })?;
-    msi_helper(&dir, &msi, all_users, exe)
+    setup_helper(&dir, &setup, exe)
 }
 
-/// Hidden PowerShell that waits for this process to exit, runs msiexec, removes the temp dir and
+/// Hidden PowerShell that waits for this process to exit, runs the setup, removes the temp dir and
 /// starts `exe`. Paths travel as environment variables, so no shell ever parses them.
 #[cfg(windows)]
-fn msi_helper(dir: &Path, msi: &Path, all_users: bool, exe: &Path) -> Result<(), String> {
+fn setup_helper(dir: &Path, setup: &Path, exe: &Path) -> Result<(), String> {
     use base64::Engine;
     use std::os::windows::process::CommandExt;
     use std::process::Command;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let all = if all_users { " ALLUSERS=1" } else { "" };
     let script = format!(
         "Wait-Process -Id {pid} -Timeout 60 -ErrorAction SilentlyContinue\n\
-         Start-Process msiexec.exe -Wait -ArgumentList ('/i \"{{0}}\" /passive /norestart{all}' -f $env:MD_MSI)\n\
+         Start-Process -FilePath $env:MD_SETUP -Wait -ArgumentList '/SILENT', '/CURRENTUSER', '/NORESTART'\n\
          Remove-Item -LiteralPath $env:MD_DIR -Recurse -Force -ErrorAction SilentlyContinue\n\
          Start-Process -FilePath $env:MD_EXE",
         pid = std::process::id()
@@ -376,7 +366,7 @@ fn msi_helper(dir: &Path, msi: &Path, all_users: bool, exe: &Path) -> Result<(),
     let encoded = base64::engine::general_purpose::STANDARD.encode(utf16);
     Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded])
-        .env("MD_MSI", msi)
+        .env("MD_SETUP", setup)
         .env("MD_DIR", dir)
         .env("MD_EXE", exe)
         .creation_flags(CREATE_NO_WINDOW)
@@ -391,10 +381,10 @@ fn msi_helper(dir: &Path, msi: &Path, all_users: bool, exe: &Path) -> Result<(),
 }
 
 #[cfg(not(windows))]
-fn msi_helper(_: &Path, _: &Path, _: bool, _: &Path) -> Result<(), String> {
+fn setup_helper(_: &Path, _: &Path, _: &Path) -> Result<(), String> {
     Err(text!(
-        "The MSI installs only on Windows",
-        "Das MSI installiert nur unter Windows"
+        "The setup runs only on Windows",
+        "Das Setup läuft nur unter Windows"
     ))
 }
 
@@ -403,10 +393,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_msi_is_known_by_its_folder() {
+    fn an_installed_program_is_known_by_its_folder() {
         let local = Some(r"C:\Users\Ana\AppData\Local");
         let pf = Some(r"C:\Program Files\");
-        let k = |exe| installed_by_msi(exe, local, pf);
+        let k = |exe| installed_in(exe, local, pf);
         for (exe, want) in [
             (
                 r"C:\Users\Ana\AppData\Local\Programs\MetaboliteDetector\metabolite-detector.exe",
@@ -424,7 +414,7 @@ mod tests {
                 r"C:\Users\Ana\Downloads\MetaboliteDetector-0.1.1-windows-x64-portable.exe",
                 None,
             ),
-            // A subfolder of the install dir is not the MSI's.
+            // A subfolder of the install dir is not the installer's.
             (
                 r"C:\Program Files\MetaboliteDetector\old\metabolite-detector.exe",
                 None,
@@ -432,7 +422,7 @@ mod tests {
         ] {
             assert_eq!(k(exe), want, "{exe}");
         }
-        assert_eq!(installed_by_msi(r"D:\md.exe", None, None), None);
+        assert_eq!(installed_in(r"D:\md.exe", None, None), None);
     }
 
     #[test]

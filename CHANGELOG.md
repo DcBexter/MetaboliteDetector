@@ -6,6 +6,7 @@ window, and the release page shows them too. Newest version first, one `## X.Y.Z
 ## 0.2.4
 
 - **Update with progress:** While a new version loads, you see how far it is, and you can cancel.
+- **Setup instead of an MSI:** The installer is now `MetaboliteDetector-Setup.exe`. An installed app changes over by itself with its next updates.
 - **Earlier versions at hand:** **Help → Install another version…** goes straight to the list.
 
 ## 0.2.3
