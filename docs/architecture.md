@@ -14,7 +14,7 @@ The old Qt5/C++ version (3.3, 2020) is the behavioural reference; its features a
 | UI language | `sys-locale`, app only | The system language as the default (S8); already in the tree through winit. See [UI language](#ui-language). |
 | NetCDF | `netcdf3` (pure Rust) | ANDI-MS files are NetCDF-3; no libnetcdf/HDF5 C dependency to ship on Windows. |
 | Parallelism | rayon | Data-parallel loops over scans, ions and files. |
-| Updates | `ureq` (rustls), `serde_json`, `sha2`, `semver`, `tar` + `flate2`, app only | `ureq`: HTTPS to the GitHub API and release assets without a system TLS library; `serde_json`: read the release list; `sha2`: verify downloads against `SHA256SUMS.txt`; `semver`: order versions incl. pre-releases; `tar`: unpack the Linux tar.gz. See [Updates](#updates). |
+| Updates | [rust-bausteine](https://github.com/DcBexter/rust-bausteine), app only | Shared by the maintainer's egui programs: looks for releases on GitHub, verifies the download, exchanges the binaries and shows the windows. See [Updates](#updates). |
 | R console | Not ported directly | RInside tied the old app to a Linux R install. Decision (#26): no embedded R. The batch table exports as CSV (`Table::write_csv`, shared by app and md-cli) and `scripts/r/load_results.R` loads it as `data` like the old console. Optional embedded scripting later. |
 | Search cutoff | LS_CUTOFF everywhere, also the main window | one rule; hits below are not kept, lowering the cutoff re-runs the identification; applies to the NIST list too (#399) |
 
@@ -969,33 +969,24 @@ meaning and default); non-empty old range lists are not decoded. `rc_lib_file`, 
 
 ## Updates
 
-`crates/md-app/src/update.rs` (Help menu, #235): `update/release.rs` holds the pure parts (all
-non-draft releases from the GitHub releases JSON, which of them can replace the running version, `SHA256SUMS.txt` lookup,
-asset name per install kind, install kind from the exe path, `update.txt` settings), `update/notes.rs`
-draws the Markdown notes of a release, `update/install.rs` does the network and file work. The window shows the
-notes of every version above the running one. Release builds check at start when enabled and the last check is at
-least 6 hours old; debug builds never check on their own and never install. Settings: `update.txt` (`auto=1`,
-`last_check=<unix s>`) in `%APPDATA%\MetaboliteDetector` or `$XDG_CONFIG_HOME/metabolite-detector` (else
-`~/.config/metabolite-detector`). GitHub's last answer stays next to it as `releases.json`, so a known update
-shows at every start, also offline, until it is installed.
+`crates/md-app/src/update.rs` (Help menu, #235) tells the library
+[rust-bausteine](https://github.com/DcBexter/rust-bausteine) the file names, the texts and the settings of this
+program; its README describes the search, the check of the download, the exchange of the binaries and the way back
+if the new version does not start. The check at start runs at most every 6 hours. Release builds only: debug builds
+never check on their own and never install. The library compares the SHA-256 that GitHub gives for each file;
+`SHA256SUMS.txt` stays for manual downloads and for versions up to 0.2.3, which need it to update.
 
-After the click the app downloads `SHA256SUMS.txt` and the one asset named for its platform and version
-over HTTPS, and installs nothing unless the SHA-256 matches:
+Settings: `update.txt` (`auto=1`, `last_check=<unix s>`, `found` and `notes` of the newest version) in
+`%APPDATA%\MetaboliteDetector` or `$XDG_CONFIG_HOME/metabolite-detector` (else `~/.config/metabolite-detector`).
+A known update shows at every start, also offline, until it is installed.
 
-- MSI (exe in `%LocalAppData%\Programs\MetaboliteDetector` or, with `ALLUSERS=1`, `%ProgramFiles%\MetaboliteDetector`):
-  saved to a fresh temp dir; a hidden PowerShell (`-EncodedCommand`, paths as environment variables) waits for the
-  app to exit, runs `msiexec /i … /passive /norestart`, removes the temp dir and starts the exe again.
-- Portable exe (anywhere else on Windows): written as `<exe>.new`, the running exe renamed to
-  `<exe>.previous-<number>`, the new one moved in and started; the new version deletes the kept files 10 s after
-  its start. The number is new for each update, so this clean-up cannot hit the files of the next update. The old
-  version locks the kept files until the new one runs, so another window does not delete them. They are not named
-  `.old`, because versions up to 0.2.1 delete `<exe>.old` as soon as they start, too early for a way back.
-- Linux tar.gz: `metabolite-detector` (the running exe) and `md-cli` next to it, if present, are written as
-  `<file>.new` with the mode of the file it replaces and swapped in like the portable exe only once all are written.
-
-If the new portable or Linux version does not start or ends with an error within 3 s, the previous files come back.
-An earlier version can be installed too; MSIs allow that from 0.2.2 on (`AllowDowngrades`), so older ones are not offered
-to an MSI installation. `scripts/third_party_licenses.py` writes the licence texts the About window links to.
+An installed program (exe in `%LocalAppData%\Programs\MetaboliteDetector`) updates through `MetaboliteDetector-Setup.exe`,
+so md-cli beside it is replaced too: saved to a fresh temp dir; a hidden PowerShell (`-EncodedCommand`, paths as
+environment variables) waits for the app to exit, runs the setup with `/SILENT /CURRENTUSER /NORESTART`, removes the
+temp dir and starts the exe again. The setup exists from 0.2.4 on, so older versions are not offered there. In
+`%ProgramFiles%\MetaboliteDetector` (MSI with `ALLUSERS=1`) the app only points to the setup. Versions up to 0.2.3
+look for `MetaboliteDetector-<version>-windows-x64.msi`, so 0.2.4 is published with the MSI as well.
+`scripts/third_party_licenses.py` writes the licence texts the About window links to.
 
 ## Build and test
 

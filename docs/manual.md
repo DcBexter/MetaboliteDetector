@@ -38,14 +38,18 @@ Ctrl+O open, Ctrl+S save components, Ctrl+E export CSV, Ctrl+L add component to 
 ## Updates
 
 When the app starts, it looks for a newer version on GitHub, at most every 6 hours. If there is one, the menu bar
-shows **Update to …**. Click it to see what changed since your version. Nothing is installed without your click:
+shows **Version … is here**. Click it to see what changed since your version. Nothing is installed without your click:
 **Install now** downloads the new version, checks that the file is complete and unchanged, and restarts the app.
 Save your results first, unsaved ones are lost.
 
-**Help → Check for updates…** searches right away. If a new version causes trouble, open **Install another
-version** in the same window and go back to an earlier one. An app installed with the `.msi` file can go back to
-0.2.2 at the earliest. If a new version does not start, the portable app and the Linux app bring back the previous
-one by themselves.
+**Help → Check for updates…** searches right away. If a new version causes trouble, open **Help → Install another
+version…** and go back to an earlier one. An installed app can go back to 0.2.4 at the earliest, the portable one to
+any version. If a new version does not start, the portable app and the Linux app bring back the previous one by
+themselves.
+
+An app installed for all users (under `Program Files`) cannot replace itself. Download `MetaboliteDetector-Setup.exe`
+of the version you want from the [releases page](https://github.com/DcBexter/MetaboliteDetector/releases) and run it as
+an administrator.
 
 ## Load runs
 

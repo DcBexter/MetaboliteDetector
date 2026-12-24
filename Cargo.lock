@@ -985,6 +985,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "egui-app-update"
+version = "0.2.0"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.2.0#97fc3135d0e08635129e8be989bb10fca672dca3"
+dependencies = [
+ "egui",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
 name = "egui-wgpu"
 version = "0.38.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1297,16 +1310,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
-]
-
-[[package]]
-name = "filetime"
-version = "0.2.30"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
-dependencies = [
- "cfg-if",
- "libc",
 ]
 
 [[package]]
@@ -2097,14 +2100,14 @@ dependencies = [
 
 [[package]]
 name = "md-cli"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "md-core",
 ]
 
 [[package]]
 name = "md-core"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "flate2",
  "nalgebra",
@@ -2140,24 +2143,20 @@ dependencies = [
 
 [[package]]
 name = "metabolite-detector"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "base64",
  "eframe",
  "egui_extras",
  "egui_kittest",
  "egui_plot",
- "flate2",
  "md-core",
  "png",
  "rfd",
  "ron",
- "semver",
+ "rust-bausteine",
  "serde_json",
- "sha2",
  "sys-locale",
- "tar",
- "ureq",
  "winresource",
 ]
 
@@ -3256,6 +3255,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rust-bausteine"
+version = "0.2.0"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.2.0#97fc3135d0e08635129e8be989bb10fca672dca3"
+dependencies = [
+ "egui-app-update",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3774,16 +3781,6 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
 dependencies = [
- "libc",
-]
-
-[[package]]
-name = "tar"
-version = "0.4.47"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "371538b942cd836601a670383ddda29bd103594ebfeec5b0aa66e3de8365287c"
-dependencies = [
- "filetime",
  "libc",
 ]
 

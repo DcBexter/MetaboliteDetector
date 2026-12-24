@@ -1,179 +1,209 @@
-//! Help → Check for updates: finds newer GitHub releases and installs one after a click (#235).
-
-mod install;
-mod notes;
-mod release;
+//! Help → Check for updates (#235): the search, the windows and the exchange of the program come from
+//! rust-bausteine. Here is what this program tells it, its settings file and the update of an installed program through the setup.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::time::Duration;
 
 use eframe::egui;
-use semver::Version;
+use rust_bausteine::update::{Event, Program, Settings, Special, TEXTS};
 
-use crate::jobs::Job;
-use crate::lang::{Msg, t, tf};
-use crate::layout::ToolWindow;
-use release::{Config, Kind, Release};
+use crate::lang::t;
+use crate::shortcuts::REPO;
 
-const RELEASES_PAGE: &str = "https://github.com/DcBexter/MetaboliteDetector/releases";
+/// Release builds for x64 only: a debug build would overwrite cargo's own binaries, and nothing else
+/// is published.
+const PUBLISHED: bool = !cfg!(debug_assertions) && cfg!(target_arch = "x86_64");
 
-/// GitHub's last answer, next to `update.txt`.
-const CACHE_FILE: &str = "releases.json";
+/// `format!` in the language of the library.
+macro_rules! text {
+    ($en:literal, $de:literal $(, $arg:expr)* $(,)?) => {
+        if german() { format!($de $(, $arg)*) } else { format!($en $(, $arg)*) }
+    };
+}
 
-#[derive(Default)]
-enum State {
-    #[default]
-    Idle,
-    /// `manual` checks report their errors; the automatic one stays silent.
-    Checking {
-        rx: Job<Result<Vec<Release>, Msg>>,
-        manual: bool,
+const PROGRAM: Program = Program {
+    name: "MetaboliteDetector",
+    // The window about the program is our own: it also says how to cite.
+    about: "",
+    licence: "",
+    licences: "",
+    repo: REPO,
+    version: env!("CARGO_PKG_VERSION"),
+    exe: if PUBLISHED {
+        "MetaboliteDetector-{version}-windows-x64-portable.exe"
+    } else {
+        ""
     },
-    Checked,
-    Installing(Version, Job<Result<(), Msg>>),
-    Failed(Msg),
+    tar_gz: if PUBLISHED && cfg!(target_os = "linux") {
+        "MetaboliteDetector-{version}-linux-x64.tar.gz"
+    } else {
+        ""
+    },
+    deb: "",
+    rpm: "",
+    in_archive: "MetaboliteDetector-{version}-linux-x64/metabolite-detector",
+    packaged: "",
+    companions: &[("", "MetaboliteDetector-{version}-linux-x64/md-cli")],
+    start_args: &[],
+    terminal: false,
+    special: || {
+        installed_for_all_users().map(|_| Special {
+            file: "MetaboliteDetector-Setup.exe",
+            // The first version with a setup; before that there was an MSI.
+            oldest: "0.2.4",
+            install: |data| {
+                if installed_for_all_users() == Some(true) {
+                    return Err(text!(
+                        "This program is installed for all users, so it cannot replace itself. Please download MetaboliteDetector-Setup.exe from {REPO}/releases and run it as an administrator.",
+                        "Das Programm ist für alle Benutzer installiert und kann sich deshalb nicht selbst ersetzen. Bitte MetaboliteDetector-Setup.exe von {REPO}/releases herunterladen und als Administrator ausführen."
+                    ));
+                }
+                let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                run_setup(&data, &exe)
+            },
+        })
+    },
+    translate,
+};
+
+/// The language for the library, which also asks from its worker thread; [`crate::lang`] is per thread.
+static GERMAN: AtomicBool = AtomicBool::new(false);
+
+/// Tests in both languages run at the same time, each in its own thread.
+fn german() -> bool {
+    if cfg!(test) {
+        crate::lang::de()
+    } else {
+        GERMAN.load(Relaxed)
+    }
 }
 
-#[derive(Default)]
+fn translate(english: &'static str) -> &'static str {
+    let german = german();
+    let pick = |en, de| if german { de } else { en };
+    match english {
+        "The program loads the new version and then starts again by itself. All settings are kept." => {
+            pick(
+                "Installing downloads the version, verifies its checksum and restarts MetaboliteDetector. Unsaved results are lost.",
+                "Die Installation lädt die Version herunter, prüft ihre Prüfsumme und startet MetaboliteDetector neu. Nicht gespeicherte Ergebnisse gehen verloren.",
+            )
+        }
+        "If a new version causes trouble, an earlier one can be installed here. All settings are kept." => {
+            pick(
+                "If a new version causes trouble, go back to an earlier one here. Unsaved results are lost.",
+                "Falls eine neue Version Probleme macht, lässt sich hier eine frühere installieren. Nicht gespeicherte Ergebnisse gehen verloren.",
+            )
+        }
+        _ => (TEXTS.iter().find(|text| german && text.0 == english)).map_or(english, |text| text.1),
+    }
+}
+
 pub struct Updater {
-    pub open: bool,
-    config: Config,
+    library: rust_bausteine::update::Updater,
+    settings: Settings,
     /// `update.txt` in the user config dir; `None` until `start` (tests) or without one.
-    config_path: Option<PathBuf>,
-    state: State,
-    /// What the last check found, newest first.
-    releases: Vec<Release>,
+    file: Option<PathBuf>,
 }
 
-fn current() -> Version {
-    Version::parse(env!("CARGO_PKG_VERSION")).expect("Cargo versions are semver")
-}
-
-fn now() -> u64 {
-    (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)).map_or(0, |d| d.as_secs())
+impl Default for Updater {
+    fn default() -> Self {
+        Self {
+            library: rust_bausteine::update::Updater::new(PROGRAM),
+            settings: Settings::default(),
+            file: None,
+        }
+    }
 }
 
 pub fn config_path() -> Option<PathBuf> {
     Some(crate::persist::config_dir()?.join("update.txt"))
 }
 
-/// Only x64 builds are published.
-fn install_kind(exe: &Path) -> Option<Kind> {
-    let env = |k| std::env::var(k).ok();
-    let kind = release::kind(
-        std::env::consts::OS,
-        &exe.to_string_lossy(),
-        env("LOCALAPPDATA").as_deref(),
-        env("ProgramFiles").as_deref(),
-    );
-    kind.filter(|_| cfg!(target_arch = "x86_64"))
+/// `update.txt` as `key=value` lines. Versions up to 0.2.3 know `auto` and `last_check` and skip the
+/// rest; missing, unknown or garbled lines keep their defaults.
+fn parse(text: &str) -> Settings {
+    let mut s = Settings::default();
+    for line in text.lines() {
+        match line.trim().split_once('=') {
+            Some(("auto", v)) => s.off = v == "0",
+            Some(("last_check", v)) => s.last = v.parse().unwrap_or_default(),
+            Some(("found", v)) => s.found = v.into(),
+            Some(("notes", v)) => s.notes = serde_json::from_str(v).unwrap_or_default(),
+            _ => {}
+        }
+    }
+    s
+}
+
+fn text_of(s: &Settings) -> String {
+    format!(
+        "auto={}\nlast_check={}\nfound={}\nnotes={}\n",
+        u8::from(!s.off),
+        s.last,
+        s.found,
+        serde_json::Value::from(s.notes.as_str())
+    )
 }
 
 impl Updater {
-    /// At start: loads the settings and the releases found last, removes the files an update
-    /// replaced, runs the check if it is due.
+    /// At start: loads the settings, removes the files an update replaced, runs the check if it is due.
     pub fn start(&mut self, ctx: &egui::Context) {
-        self.config_path = config_path();
-        if let Some(p) = &self.config_path {
-            self.config = Config::read(p);
-            self.recall(&p.with_file_name(CACHE_FILE));
+        self.file = config_path();
+        if let Some(file) = &self.file {
+            self.settings = parse(&std::fs::read_to_string(file).unwrap_or_default());
+            // GitHub's answer, kept by versions up to 0.2.3.
+            std::fs::remove_file(file.with_file_name("releases.json")).ok();
         }
         if let Ok(exe) = std::env::current_exe() {
-            install::remove_previous(&exe);
+            remove_previous(&exe);
         }
-        // Debug builds never check on their own, so `cargo run` stays offline.
-        if !cfg!(debug_assertions) && self.config.due(now()) {
-            self.check(ctx, false);
-        }
+        // Debug builds never check on their own, so `cargo run` stays offline; neither does a system without a release.
+        let off = self.settings.off || !PUBLISHED;
+        let settings = Settings {
+            off,
+            ..self.settings.clone()
+        };
+        self.library.start(ctx, &settings);
     }
 
-    /// Brings back what the last check found, so a known update shows at once and also offline.
-    fn recall(&mut self, cache: &Path) {
-        let json = std::fs::read_to_string(cache).unwrap_or_default();
-        self.releases = release::parse_releases(&json).unwrap_or_default();
-        self.state = self.state_without_check();
-    }
-
-    /// The state when no check has succeeded: an update found earlier stays on offer.
-    fn state_without_check(&self) -> State {
-        match self.newer() {
-            Some(_) => State::Checked,
-            None => State::Idle,
-        }
-    }
-
-    fn check(&mut self, ctx: &egui::Context, manual: bool) {
-        match &mut self.state {
-            // A click during the automatic check still gets its error shown.
-            State::Checking { manual: m, .. } => *m |= manual,
-            State::Installing(..) => {}
-            _ => {
-                let cache = self
-                    .config_path
-                    .as_ref()
-                    .map(|p| p.with_file_name(CACHE_FILE));
-                let rx = Job::spawn(ctx, move |_, _| install::check(cache.as_deref()));
-                self.state = State::Checking { rx, manual };
-            }
-        }
-    }
-
+    /// Best effort: without a writable config dir the app only checks again next start.
     fn save(&self) {
-        if let Some(p) = &self.config_path {
-            self.config.write(p);
+        if let Some(file) = &self.file {
+            std::fs::create_dir_all(file.parent().unwrap_or(file)).ok();
+            crate::persist::write_atomic(file, text_of(&self.settings).as_bytes()).ok();
         }
-    }
-
-    /// Saves only the check time; the rest is re-read from the file so another window's switch survives.
-    fn save_last_check(&mut self) {
-        // An unreadable file keeps the in-memory switch rather than the default.
-        if let Some(Ok(text)) = self.config_path.as_ref().map(std::fs::read_to_string) {
-            self.config = Config::parse(&text);
-        }
-        self.config.last_check = now();
-        self.save();
-    }
-
-    /// The newest release, if it is above the running version.
-    fn newer(&self) -> Option<&Release> {
-        self.releases.first().filter(|r| r.version > current())
     }
 
     /// The menu bar button that opens the window, shown only while a newer version is known.
     pub fn notice(&mut self, ui: &mut egui::Ui) {
-        let Some(version) = self.newer().map(|r| r.version.to_string()) else {
-            return;
-        };
-        let text = tf!("Update to {version}…", "Update auf {version}…");
-        let fill = ui.visuals().selection.bg_fill;
-        let button =
-            egui::Button::new(egui::RichText::new(text).color(ui.visuals().selection.stroke.color));
-        if ui
-            .add(button.fill(fill))
-            .on_hover_text(t(
-                "A newer version is available; nothing is installed without your click",
-                "Eine neuere Version ist verfügbar; ohne Ihren Klick wird nichts installiert",
-            ))
-            .clicked()
-        {
-            self.open = true;
-            // After a failed install the update is on offer again.
-            if matches!(self.state, State::Failed(_)) {
-                self.state = self.state_without_check();
-            }
-        }
+        GERMAN.store(crate::lang::de(), Relaxed);
+        self.library.button(ui, &self.settings);
     }
 
     pub fn menu(&mut self, ui: &mut egui::Ui) {
         if ui
             .button(t("Check for updates…", "Nach Updates suchen…"))
             .on_hover_text(t(
-                "Look for a newer version on GitHub or install another one",
-                "Auf GitHub nach einer neueren Version suchen oder eine andere installieren",
+                "Look for a newer version on GitHub",
+                "Auf GitHub nach einer neueren Version suchen",
             ))
             .clicked()
         {
-            self.open = true;
-            self.check(ui.ctx(), true);
+            self.library.look(ui.ctx());
+        }
+        if ui
+            .button(t(
+                "Install another version…",
+                "Andere Version installieren…",
+            ))
+            .on_hover_text(t(
+                "Go back to an earlier version",
+                "Zu einer früheren Version zurückgehen",
+            ))
+            .clicked()
+        {
+            self.library.list_versions(ui.ctx());
         }
         if ui
             .button(t("What's new?", "Was ist neu?"))
@@ -183,15 +213,17 @@ impl Updater {
             ))
             .clicked()
         {
-            ui.ctx().open_url(egui::OpenUrl::new_tab(RELEASES_PAGE));
+            ui.ctx()
+                .open_url(egui::OpenUrl::new_tab(format!("{REPO}/releases")));
         }
     }
 
     /// The switch for the check at start, shown in the About window.
     pub fn auto_switch(&mut self, ui: &mut egui::Ui) {
+        let mut auto = !self.settings.off;
         if ui
             .checkbox(
-                &mut self.config.auto,
+                &mut auto,
                 t(
                     "Check for updates at start (at most every 6 hours)",
                     "Beim Start nach Updates suchen (höchstens alle 6 Stunden)",
@@ -203,239 +235,166 @@ impl Updater {
             ))
             .changed()
         {
+            self.settings.off = !auto;
             self.save();
         }
     }
 
-    fn poll(&mut self, ctx: &egui::Context) {
-        match &self.state {
-            State::Checking { rx, manual } => {
-                let manual = *manual;
-                let Some(result) = rx.poll(|| t("The update check", "Die Update-Suche").into())
-                else {
-                    return;
-                };
-                self.state = match result.and_then(|r| r) {
-                    Ok(found) => {
-                        self.releases = found;
-                        self.save_last_check();
-                        State::Checked
-                    }
-                    Err(e) if manual => State::Failed(e),
-                    Err(_) => self.state_without_check(),
-                };
-            }
-            State::Installing(_, rx) => {
-                match (rx.poll(|| t("The update", "Das Update").into())).map(|r| r.and_then(|r| r))
-                {
-                    Some(Ok(())) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-                    Some(Err(e)) => self.state = State::Failed(e),
-                    None => {}
-                }
-            }
-            _ => {}
-        }
-    }
-
     pub fn window(&mut self, ctx: &egui::Context) {
-        self.poll(ctx);
-        let mut open = self.open;
-        egui::Window::new(t("Updates", "Updates"))
-            .tool_window(ctx, 12, [440.0, 380.0])
-            .open(&mut open)
-            .show(ctx, |ui| self.contents(ui));
-        // "Later" closes it from inside.
-        self.open &= open;
-    }
-
-    fn contents(&mut self, ui: &mut egui::Ui) {
-        ui.label(tf!(
-            "Installed version: {}",
-            "Installierte Version: {}",
-            env!("CARGO_PKG_VERSION")
-        ));
-        // A debug build would overwrite cargo's own binaries.
-        let target = (std::env::current_exe().ok())
-            .filter(|_| !cfg!(debug_assertions))
-            .and_then(|exe| Some((install_kind(&exe)?, exe)));
-        let mut chosen = None;
-        match &self.state {
-            State::Idle => {}
-            State::Checking { .. } => {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(t(
-                        "Looking for a newer version…",
-                        "Suche nach einer neueren Version…",
-                    ));
-                });
+        GERMAN.store(crate::lang::de(), Relaxed);
+        // Only the library's window about the program would show the logo.
+        let logo = egui::TextureId::default();
+        let event = self.library.show(ctx, logo, &mut self.settings);
+        if event.is_some() {
+            // The switch is re-read from the file, so the one set in another window survives.
+            if let Some(Ok(text)) = self.file.as_ref().map(std::fs::read_to_string) {
+                self.settings.off = parse(&text).off;
             }
-            State::Checked => match self.newer() {
-                None => {
-                    ui.label(t(
-                        "This is the newest version.",
-                        "Dies ist die neueste Version.",
-                    ));
-                }
-                Some(update) => {
-                    let can_install = target.is_some();
-                    let later = offer(ui, update, &self.releases, can_install, &mut chosen);
-                    self.open &= !later;
-                }
-            },
-            State::Installing(version, _) => {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(tf!(
-                        "Installing {version}, the app restarts by itself…",
-                        "{version} wird installiert, das Programm startet von selbst neu…"
-                    ));
-                });
-            }
-            State::Failed(e) => {
-                ui.colored_label(ui.visuals().error_fg_color, &**e);
-                ui.hyperlink_to(t("Releases page", "Release-Seite"), RELEASES_PAGE);
-            }
+            self.save();
         }
-        if matches!(self.state, State::Idle | State::Checked | State::Failed(_)) {
-            if ui.button(t("Check again", "Erneut suchen")).clicked() {
-                self.check(ui.ctx(), true);
-            }
-            if !self.releases.is_empty() {
-                let kind = target.as_ref().map(|(kind, _)| *kind);
-                other_versions(ui, &self.releases, kind, &mut chosen);
-            }
-        }
-        if let (Some(release), Some((kind, exe))) = (chosen, target) {
-            let version = release.version.clone();
-            let rx = Job::spawn(ui.ctx(), move |_, _| install::install(&release, kind, &exe));
-            self.state = State::Installing(version, rx);
+        if let Some(Event::Install(version)) = event {
+            self.library.install(ctx, version);
         }
     }
 
-    /// The open window with two newer versions and the running one in the list.
+    /// Knows a newer version; `open` shows the window about it.
     #[cfg(test)]
-    pub fn demo() -> Self {
+    pub fn demo(open: bool) -> Self {
         let notes = include_str!("../../../CHANGELOG.md").split("\n## ").nth(1);
         let notes = notes.and_then(|n| n.split_once('\n')).unwrap().1;
-        let release = |version: Version| Release {
-            notes: notes.into(),
-            page: format!("{RELEASES_PAGE}/tag/v{version}"),
-            date: "2026-12-23".into(),
-            assets: Vec::new(),
-            version,
-        };
-        Self {
-            open: true,
-            state: State::Checked,
-            releases: [Version::new(99, 0, 0), Version::new(98, 0, 0), current()]
-                .map(release)
-                .into(),
-            ..Self::default()
+        let mut updater = Self::default();
+        updater.settings.found = "99.0.0".into();
+        updater.settings.notes = format!("## New in 99.0.0\n{notes}");
+        if open {
+            updater.library.open_newer();
         }
+        updater
     }
 }
 
-/// Offers `update` with what changed since the running version; `true` when "Later" was clicked.
-fn offer(
-    ui: &mut egui::Ui,
-    update: &Release,
-    releases: &[Release],
-    can_install: bool,
-    chosen: &mut Option<Release>,
-) -> bool {
-    ui.strong(tf!(
-        "Version {} is available.",
-        "Version {} ist verfügbar.",
-        update.version
-    ));
-    changes(ui, releases);
-    ui.label(t(
-        "Installing downloads the version, verifies its checksum and restarts \
-         MetaboliteDetector. Unsaved results are lost.",
-        "Die Installation lädt die Version herunter, prüft ihre Prüfsumme und \
-         startet MetaboliteDetector neu. Nicht gespeicherte Ergebnisse gehen verloren.",
-    ));
-    let later = ui.horizontal(|ui| {
-        let install = egui::Button::new(t("Install now", "Jetzt installieren"));
-        if ui.add_enabled(can_install, install).clicked() {
-            *chosen = Some(update.clone());
-        }
-        ui.button(t("Later", "Später")).clicked()
-    });
-    if !can_install {
-        ui.label(if cfg!(debug_assertions) {
-            t(
-                "This is a debug build: install the release by hand.",
-                "Dies ist ein Debug-Build: die Version von Hand installieren.",
-            )
-        } else {
-            t(
-                "No automatic install on this platform: download it from the release page.",
-                "Keine automatische Installation auf dieser Plattform: \
-                 von der Release-Seite herunterladen.",
-            )
+/// Removes the files versions up to 0.2.3 kept when they were replaced. After 10 s: until then the
+/// previous version may still be checking that this one runs, and Windows locks its exe until it exits.
+fn remove_previous(exe: &Path) {
+    let previous = previous_files(exe);
+    if !previous.is_empty() {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(10));
+            for file in previous {
+                std::fs::remove_file(file).ok();
+            }
         });
     }
-    later.inner
 }
 
-/// The notes of every version above the running one, newest first, in a small scrolling box.
-fn changes(ui: &mut egui::Ui, releases: &[Release]) {
-    let current = current();
-    ui.label(t("What's new:", "Das ist neu:"));
-    egui::Frame::group(ui.style()).show(ui, |ui| {
-        egui::ScrollArea::vertical()
-            .id_salt("changes")
-            .max_height(150.0)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                for r in releases.iter().filter(|r| r.version > current) {
-                    ui.hyperlink_to(tf!("Version {}", "Version {}", r.version), &r.page);
-                    notes::show(ui, &r.notes);
-                }
-            });
-    });
+/// The previous files next to `exe`.
+fn previous_files(exe: &Path) -> Vec<PathBuf> {
+    let names = [exe.file_name().unwrap_or_default(), "md-cli".as_ref()];
+    let is_previous = |file: &str| {
+        names.iter().any(|name| {
+            (file.strip_prefix(&*name.to_string_lossy()))
+                .is_some_and(|rest| rest == ".old" || rest.starts_with(".previous-"))
+        })
+    };
+    let entries = exe.parent().and_then(|dir| std::fs::read_dir(dir).ok());
+    (entries.into_iter().flatten().flatten())
+        .filter(|e| is_previous(&e.file_name().to_string_lossy()))
+        .map(|e| e.path())
+        .collect()
 }
 
-/// Every release with its date; those that fit this installation can be installed.
-fn other_versions(
-    ui: &mut egui::Ui,
-    releases: &[Release],
-    kind: Option<Kind>,
-    chosen: &mut Option<Release>,
-) {
-    let title = t("Install another version", "Andere Version installieren");
-    egui::CollapsingHeader::new(title)
-        .id_salt("other versions")
-        .show(ui, |ui| {
-            ui.label(t(
-                "If a new version causes trouble, go back to an earlier one here. \
-                 Unsaved results are lost.",
-                "Falls eine neue Version Probleme macht, lässt sich hier eine frühere \
-                 installieren. Nicht gespeicherte Ergebnisse gehen verloren.",
-            ));
-            let current = current();
-            let list = egui::ScrollArea::vertical()
-                .id_salt("versions")
-                .max_height(120.0);
-            list.show(ui, |ui| {
-                egui::Grid::new("versions").num_columns(3).show(ui, |ui| {
-                    for r in releases {
-                        ui.hyperlink_to(r.version.to_string(), &r.page);
-                        ui.label(&r.date);
-                        if r.version == current {
-                            ui.label(t("installed", "installiert"));
-                        } else if kind.is_some_and(|k| r.installs_over(k, &current))
-                            && ui.button(t("Install", "Installieren")).clicked()
-                        {
-                            *chosen = Some(r.clone());
-                        }
-                        ui.end_row();
-                    }
-                })
-            });
-        });
+/// Whether an installer put this program here, and then whether it did for all users: the setup and
+/// the MSI before it install into `<LocalAppData>\Programs`, the MSI with `ALLUSERS=1` into `<ProgramFiles>`.
+fn installed_for_all_users() -> Option<bool> {
+    if !PUBLISHED || !cfg!(windows) {
+        return None;
+    }
+    let env = |k| std::env::var(k).ok();
+    installed_in(
+        &std::env::current_exe().ok()?.to_string_lossy(),
+        env("LOCALAPPDATA").as_deref(),
+        env("ProgramFiles").as_deref(),
+    )
+}
+
+fn installed_in(
+    exe: &str,
+    local_app_data: Option<&str>,
+    program_files: Option<&str>,
+) -> Option<bool> {
+    // Strings, not `Path`, so the Windows rules also run in the Linux tests; NTFS ignores case.
+    let norm = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
+    let dir = norm(exe).rsplit_once('/')?.0.to_owned();
+    let installed = |base: Option<&str>, sub: &str| {
+        base.is_some_and(|b| !b.is_empty() && dir == format!("{}/{sub}", norm(b)))
+    };
+    if installed(local_app_data, "programs/metabolitedetector") {
+        return Some(false);
+    }
+    installed(program_files, "metabolitedetector").then_some(true)
+}
+
+/// Runs the setup from a fresh temp dir through a hidden helper that waits for this app to exit,
+/// then starts the installed exe again. The setup also replaces md-cli and removes an MSI installation.
+fn run_setup(data: &[u8], exe: &Path) -> Result<(), String> {
+    let nanos = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH))
+        .map_or(0, |d| d.as_nanos());
+    let dir = std::env::temp_dir().join(format!(
+        "MetaboliteDetector-update-{}-{nanos}",
+        std::process::id()
+    ));
+    let setup = dir.join("MetaboliteDetector-Setup.exe");
+    std::fs::create_dir(&dir)
+        .and_then(|()| std::fs::write(&setup, data))
+        .map_err(|e| {
+            text!(
+                "Could not save {}: {e}",
+                "{} konnte nicht gespeichert werden: {e}",
+                setup.display()
+            )
+        })?;
+    setup_helper(&dir, &setup, exe)
+}
+
+/// Hidden PowerShell that waits for this process to exit, runs the setup, removes the temp dir and
+/// starts `exe`. Paths travel as environment variables, so no shell ever parses them.
+#[cfg(windows)]
+fn setup_helper(dir: &Path, setup: &Path, exe: &Path) -> Result<(), String> {
+    use base64::Engine;
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let script = format!(
+        "Wait-Process -Id {pid} -Timeout 60 -ErrorAction SilentlyContinue\n\
+         Start-Process -FilePath $env:MD_SETUP -Wait -ArgumentList '/SILENT', '/CURRENTUSER', '/NORESTART'\n\
+         Remove-Item -LiteralPath $env:MD_DIR -Recurse -Force -ErrorAction SilentlyContinue\n\
+         Start-Process -FilePath $env:MD_EXE",
+        pid = std::process::id()
+    );
+    // -EncodedCommand (UTF-16LE, base64) needs no quoting and is not subject to the execution policy.
+    let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(utf16);
+    Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded])
+        .env("MD_SETUP", setup)
+        .env("MD_DIR", dir)
+        .env("MD_EXE", exe)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map(drop)
+        .map_err(|e| {
+            text!(
+                "Could not start the installer: {e}",
+                "Das Installationsprogramm konnte nicht starten: {e}"
+            )
+        })
+}
+
+#[cfg(not(windows))]
+fn setup_helper(_: &Path, _: &Path, _: &Path) -> Result<(), String> {
+    Err(text!(
+        "The setup runs only on Windows",
+        "Das Setup läuft nur unter Windows"
+    ))
 }
 
 #[cfg(test)]
@@ -443,25 +402,79 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_known_update_stays_on_offer_until_it_runs() {
-        let cache = std::env::temp_dir().join(format!("md-releases-{}.json", std::process::id()));
-        let recall = |version: &str| {
-            let json = format!(
-                r#"[{{"tag_name": "v{version}", "draft": false, "html_url": "x", "assets": []}}]"#
-            );
-            std::fs::write(&cache, json).unwrap();
-            let mut updater = Updater::default();
-            updater.recall(&cache);
-            updater
+    fn an_installed_program_is_known_by_its_folder() {
+        let local = Some(r"C:\Users\Ana\AppData\Local");
+        let pf = Some(r"C:\Program Files\");
+        let k = |exe| installed_in(exe, local, pf);
+        for (exe, want) in [
+            (
+                r"C:\Users\Ana\AppData\Local\Programs\MetaboliteDetector\metabolite-detector.exe",
+                Some(false),
+            ),
+            (
+                r"c:\users\ana\appdata\local\PROGRAMS\metabolitedetector\metabolite-detector.exe",
+                Some(false),
+            ),
+            (
+                r"C:\Program Files\MetaboliteDetector\metabolite-detector.exe",
+                Some(true),
+            ),
+            (
+                r"C:\Users\Ana\Downloads\MetaboliteDetector-0.1.1-windows-x64-portable.exe",
+                None,
+            ),
+            // A subfolder of the install dir is not the installer's.
+            (
+                r"C:\Program Files\MetaboliteDetector\old\metabolite-detector.exe",
+                None,
+            ),
+        ] {
+            assert_eq!(k(exe), want, "{exe}");
+        }
+        assert_eq!(installed_in(r"D:\md.exe", None, None), None);
+    }
+
+    #[test]
+    fn the_settings_file_works_for_older_versions_too() {
+        let old = parse("auto=0\r\nlast_check=1800000000\nfuture=1\ngarbage\n");
+        assert_eq!((old.off, old.last), (true, 1_800_000_000));
+        assert_eq!(parse(""), Settings::default());
+        let s = Settings {
+            off: true,
+            last: 5,
+            found: "0.3.0".into(),
+            notes: "## New in 0.3.0\n- **A:** \"b\" = c".into(),
         };
-        let known = recall("99.0.0");
-        assert!(known.newer().is_some() && matches!(known.state, State::Checked));
-        // Installed by now.
-        let done = recall(env!("CARGO_PKG_VERSION"));
-        assert!(done.newer().is_none() && matches!(done.state, State::Idle));
-        std::fs::remove_file(&cache).ok();
-        let mut none = Updater::default();
-        none.recall(&cache);
-        assert!(none.releases.is_empty() && matches!(none.state, State::Idle));
+        let text = text_of(&s);
+        assert_eq!(parse(&text), s);
+        assert!(text.starts_with("auto=0\nlast_check=5\n") && text.lines().count() == 4);
+    }
+
+    #[test]
+    fn kept_files_of_older_versions_are_found() {
+        let dir = std::env::temp_dir().join(format!("md-update-kept-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in [
+            "app",
+            "app.old",
+            "app.previous-17",
+            "app.older",
+            "md-cli.previous-17",
+            "notes.old",
+        ] {
+            std::fs::write(dir.join(f), "").unwrap();
+        }
+        let mut found = previous_files(&dir.join("app"));
+        found.sort();
+        let kept = ["app.old", "app.previous-17", "md-cli.previous-17"];
+        assert_eq!(found, kept.map(|f| dir.join(f)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// If the library changes one of the texts replaced here, its own would come back unnoticed.
+    #[test]
+    fn unsaved_results_are_mentioned() {
+        let own = |text: &&(&'static str, &str)| translate(text.0).contains("Unsaved results");
+        assert_eq!(TEXTS.iter().filter(own).count(), 2);
     }
 }

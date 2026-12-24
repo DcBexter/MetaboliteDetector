@@ -3,6 +3,12 @@
 What is new for users. The app shows the entries between the installed and the newest version in its update
 window, and the release page shows them too. Newest version first, one `## X.Y.Z` heading each.
 
+## 0.2.4
+
+- **Update with progress:** While a new version loads, you see how far it is, and you can cancel.
+- **Setup instead of an MSI:** The installer is now `MetaboliteDetector-Setup.exe`. An installed app changes over by itself with its next updates.
+- **Earlier versions at hand:** **Help → Install another version…** goes straight to the list.
+
 ## 0.2.3
 
 - **New logo:** The app now has its own icon: in the window, the taskbar, on the desktop, in the Start menu and in the list of installed apps. The About window shows it too.
