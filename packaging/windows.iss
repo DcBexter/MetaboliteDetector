@@ -13,6 +13,10 @@
 ; For all users: MetaboliteDetector-Setup.exe /ALLUSERS
 PrivilegesRequiredOverridesAllowed=commandline
 
+[Dirs]
+; Over the MSI the folder is there already, and the setup would leave it behind when it is removed.
+Name: "{app}"; Flags: uninsalwaysuninstall
+
 [Files]
 ; The first file, so the MSI goes once running programs are closed and before anything new is written.
 Source: "..\target\release\md-cli.exe"; DestDir: "{app}"; Flags: ignoreversion; BeforeInstall: RemoveMsi
