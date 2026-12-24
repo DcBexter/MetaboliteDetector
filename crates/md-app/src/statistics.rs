@@ -14,7 +14,7 @@ use md_core::normalize::POOL_GROUP;
 use md_core::stats::{self, Biomarker, Pca, Samples, TwoGroups};
 
 use crate::export::write_file;
-use crate::plot_export::{self, Area};
+use crate::plot_export;
 use md_core::view::{self, axis_index, biomarker_cells, biomarker_rows};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -456,9 +456,6 @@ impl Statistics {
                 }
             }
         }
-        if !self.note.is_empty() {
-            ui.label(&*self.note);
-        }
     }
 
     /// Which replicate groups are in group 1 and 2, with a field to paste group names.
@@ -489,6 +486,9 @@ impl Statistics {
         let shown = biomarker_rows(&cache.2, self.p_max, self.sort_by_p);
         if let Some(note) = export_row(ui, t, &shown, cache.2.len()) {
             self.note = note;
+        }
+        if !self.note.is_empty() {
+            ui.label(&*self.note);
         }
         ui.label(match self.selected.and_then(|r| t.rows.get(r)) {
             Some(s) => tf!(
@@ -548,17 +548,17 @@ impl Statistics {
                 )
             })
             .collect();
-        let top = ui.cursor().min;
-        Plot::new("biomarker box plot")
-            .x_axis_label(lang::t("Replicate group", "Replikatgruppe"))
-            .y_axis_label(lang::t("Intensity", "Intensität"))
-            .x_axis_formatter(move |m, _| {
-                axis_index(m.value)
-                    .and_then(|i| names.get(i).cloned())
-                    .unwrap_or_default()
-            })
-            .show(ui, |p| p.box_plot(BoxPlot::new("boxes", boxes)));
-        plot_export::button(ui, Area::since(ui, top), "box-plot");
+        plot_export::with_button(ui, "box-plot", |ui| {
+            Plot::new("biomarker box plot")
+                .x_axis_label(lang::t("Replicate group", "Replikatgruppe"))
+                .y_axis_label(lang::t("Intensity", "Intensität"))
+                .x_axis_formatter(move |m, _| {
+                    axis_index(m.value)
+                        .and_then(|i| names.get(i).cloned())
+                        .unwrap_or_default()
+                })
+                .show(ui, |p| p.box_plot(BoxPlot::new("boxes", boxes)));
+        });
     }
 
     fn pca_tab(&mut self, ui: &mut egui::Ui, generation: u64, t: &Table) {
@@ -619,19 +619,16 @@ impl Statistics {
                 }
             }
         });
-        let top = ui.cursor().min;
-        match self.pca_view {
-            PcaView::Scores => scores_plot(ui, t, p, self.pc),
-            PcaView::Loadings => loadings_plot(ui, t, p, self.pc),
-            PcaView::Variance => variance_plot(ui, p),
-        }
-        let area = Area::since(ui, top);
         let name = match self.pca_view {
             PcaView::Scores => "pca-scores",
             PcaView::Loadings => "pca-loadings",
             PcaView::Variance => "pca-variance",
         };
-        plot_export::button(ui, area, name);
+        plot_export::with_button(ui, name, |ui| match self.pca_view {
+            PcaView::Scores => scores_plot(ui, t, p, self.pc),
+            PcaView::Loadings => loadings_plot(ui, t, p, self.pc),
+            PcaView::Variance => variance_plot(ui, p),
+        });
     }
 }
 
@@ -778,6 +775,70 @@ mod tests {
             let head = h.get_by_label(title).rect().right();
             let num = h.get_by_label(cell).rect().right();
             assert!((head - num).abs() < 1.0, "{title}: {head} vs {num}");
+        }
+    }
+
+    /// A plot or table that takes all the free height must leave room for what follows it, or the
+    /// window grows by that much in every frame.
+    #[test]
+    fn the_window_keeps_its_height_in_every_tab() {
+        let rows = (0..60).map(|j| Row {
+            compound: j,
+            name: format!("Substance {j}"),
+            rt_s: 60.0,
+            ions: vec![],
+            values: (0..4)
+                .map(|i| Some(((i * 7 + j * 3) % 11) as f64))
+                .collect(),
+            rts_s: vec![],
+        });
+        let t = Table {
+            runs: ["a", "b", "c", "d"].map(String::from).into(),
+            sources: vec![0, 1, 2, 3],
+            groups: ["g1", "g1", "g2", "g2"].map(String::from).into(),
+            rows: rows.collect(),
+        };
+        for (tab, pca_view) in [
+            (Tab::Table, PcaView::Scores),
+            (Tab::Box, PcaView::Scores),
+            (Tab::Pca, PcaView::Scores),
+            (Tab::Pca, PcaView::Loadings),
+            (Tab::Pca, PcaView::Variance),
+        ] {
+            let mut s = Statistics {
+                open: true,
+                seen: 1,
+                tab,
+                pca_view,
+                selected: Some(0),
+                note: msg!("Saved {}", "Gespeichert: {}", "biomarkers.csv"),
+                ..Default::default()
+            };
+            s.compare("g1", "g2");
+            let ctx = egui::Context::default();
+            crate::style::apply(&ctx);
+            let heights: Vec<f32> = (0..12)
+                .map(|_| {
+                    let input = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(1500.0, 1000.0),
+                        )),
+                        ..Default::default()
+                    };
+                    let mut out = ctx.run_ui(input, |ui| s.window(ui.ctx(), Some((1, &t)), false));
+                    out.textures_delta.clear();
+                    let id = egui::Id::unique("Biomarker statistics");
+                    ctx.memory(|m| m.area_rect(id)).unwrap().height()
+                })
+                .collect();
+            let (settled, last) = (heights[4], heights[11]);
+            assert!(
+                last <= settled + 0.5,
+                "tab {}, view {}: {heights:?}",
+                tab as u8,
+                pca_view as u8
+            );
         }
     }
 }
