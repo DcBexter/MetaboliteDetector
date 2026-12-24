@@ -2,7 +2,6 @@
 //! egui-app-update. Here is what this program tells it, its settings file and the installation as MSI.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
 
@@ -362,6 +361,7 @@ fn install_msi(data: &[u8], all_users: bool, exe: &Path) -> Result<(), String> {
 fn msi_helper(dir: &Path, msi: &Path, all_users: bool, exe: &Path) -> Result<(), String> {
     use base64::Engine;
     use std::os::windows::process::CommandExt;
+    use std::process::Command;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let all = if all_users { " ALLUSERS=1" } else { "" };
     let script = format!(
