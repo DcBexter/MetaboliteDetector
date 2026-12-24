@@ -42,10 +42,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
-          # neuerungen-v*: from rust-aufraeumen.yml after a release
-          BOT: ${{ (github.event.pull_request.user.type == 'Bot' || startsWith(github.head_ref, 'neuerungen-v')) && '--bot' || '' }}
+          BOT: ${{ github.event.pull_request.user.type == 'Bot' && '--bot' || '' }}
         run: |
           title=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .title) # the current one, also when run again
+          # The merged news after a release (rust-aufraeumen.yml): that branch, and nothing but the news.
+          case $GITHUB_HEAD_REF in neuerungen-v*)
+            git diff --name-only HEAD^1 HEAD | grep -qvE '^(NEUERUNGEN\.md$|neuerungen/)' || BOT=--bot ;;
+          esac
           python3 .gemeinsam/ablauf/version.py pruefen "$title" HEAD^1 $BOT
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
