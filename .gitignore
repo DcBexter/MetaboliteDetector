@@ -14,6 +14,8 @@
 
 # Rust build output
 /target/
+# Shared part of the setup, see packaging/windows.iss
+/.gemeinsam/
 __pycache__/
 # Example data (downloaded by example-data/fetch.*)
 /example-data/TargetSearchData

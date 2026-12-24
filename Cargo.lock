@@ -986,15 +986,34 @@ dependencies = [
 
 [[package]]
 name = "egui-app-update"
-version = "0.2.0"
-source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.2.0#97fc3135d0e08635129e8be989bb10fca672dca3"
+version = "0.4.2"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.2#83a850dd3178a643d11cce13c0116996c7c9a208"
 dependencies = [
  "egui",
+ "egui-look",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "ureq",
+]
+
+[[package]]
+name = "egui-look"
+version = "0.4.2"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.2#83a850dd3178a643d11cce13c0116996c7c9a208"
+dependencies = [
+ "egui",
+ "egui-phosphor",
+]
+
+[[package]]
+name = "egui-phosphor"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "966e90c503befb165ac15d297a7b1ae6efdd57af6bed43aae1063d00eb15dd2c"
+dependencies = [
+ "egui",
 ]
 
 [[package]]
@@ -2157,6 +2176,7 @@ dependencies = [
  "rust-bausteine",
  "serde_json",
  "sys-locale",
+ "windows-registry",
  "winresource",
 ]
 
@@ -3256,8 +3276,8 @@ dependencies = [
 
 [[package]]
 name = "rust-bausteine"
-version = "0.2.0"
-source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.2.0#97fc3135d0e08635129e8be989bb10fca672dca3"
+version = "0.4.2"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.2#83a850dd3178a643d11cce13c0116996c7c9a208"
 dependencies = [
  "egui-app-update",
 ]
@@ -4740,6 +4760,17 @@ checksum = "6e2e40844ac143cdb44aead537bbf727de9b044e107a0f1220392177d15b0f26"
 dependencies = [
  "windows-core",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "windows-registry"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "02752bf7fbdcce7f2a27a742f798510f3e5ad88dbe84871e5168e2120c3d5720"
+dependencies = [
+ "windows-link 0.2.1",
+ "windows-result",
+ "windows-strings",
 ]
 
 [[package]]

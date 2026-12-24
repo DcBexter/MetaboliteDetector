@@ -48,8 +48,9 @@ any version. If a new version does not start, the portable app and the Linux app
 themselves.
 
 An app installed for all users (under `Program Files`) cannot replace itself. Download `MetaboliteDetector-Setup.exe`
-of the version you want from the [releases page](https://github.com/DcBexter/MetaboliteDetector/releases) and run it as
-an administrator.
+of the version you want from the [releases page](https://github.com/DcBexter/MetaboliteDetector/releases) and start it. It
+asks whether to continue as an administrator. Without windows, for example to install on many computers:
+`MetaboliteDetector-Setup.exe /ALLUSERS /VERYSILENT`, as an administrator.
 
 ## Load runs
 

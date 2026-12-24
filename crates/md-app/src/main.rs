@@ -51,8 +51,8 @@ use lang::Msg;
 
 /// The program icon, for the window and About.
 fn icon() -> egui::IconData {
-    eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icon.png"))
-        .expect("assets/icon.png is a valid PNG")
+    eframe::icon_data::from_png_bytes(include_bytes!("../../../packaging/icon.png"))
+        .expect("packaging/icon.png is a valid PNG")
 }
 
 fn main() -> eframe::Result {

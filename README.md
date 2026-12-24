@@ -1,4 +1,4 @@
-<h1 align="center"><img src="https://raw.githubusercontent.com/DcBexter/MetaboliteDetector/main/assets/logo.png" alt="MetaboliteDetector" width="800"></h1>
+<h1 align="center"><img src="https://raw.githubusercontent.com/DcBexter/MetaboliteDetector/main/packaging/logo.png" alt="MetaboliteDetector" width="800"></h1>
 
 <p align="center">
 <a href="https://github.com/DcBexter/MetaboliteDetector/releases"><img src="https://img.shields.io/github/v/release/DcBexter/MetaboliteDetector?include_prereleases&amp;label=Version" alt="Version"></a>
@@ -17,8 +17,8 @@ A fast rewrite of MetaboliteDetector 3.3. It opens your old files and needs neit
 
 Get the latest version from the [Releases page](https://github.com/DcBexter/MetaboliteDetector/releases):
 
-- **Windows:** download the `.msi` file and open it. No admin rights needed. The app is then on the desktop and in the Start menu.
-- **Windows without installing:** download the `.exe` file and start it.
+- **Windows:** download `MetaboliteDetector-Setup.exe`, open it and click **Install**. No admin rights needed. The app is then on the desktop and in the Start menu.
+- **Windows without installing:** download the file ending in `-portable.exe` and start it.
 - **Linux:** extract the `.tar.gz` file and start `metabolite-detector`. Needs Ubuntu 24.04 or another system with glibc 2.39 or newer.
 
 **Updates:** When it starts, the app looks for new versions, at most every 6 hours. If there is one, a button appears at the top; the app installs it only after you click. **Help → Install another version…** brings back an earlier one. You can switch the search off under **Help → About MetaboliteDetector…**.
