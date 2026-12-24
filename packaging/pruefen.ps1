@@ -64,7 +64,7 @@ if ($app.MainWindowTitle -notlike 'MetaboliteDetector*') { $app.Kill(); throw 'T
 Start-Sleep 5
 $null = $app.CloseMainWindow()
 if (!$app.WaitForExit(30000)) { $app.Kill(); throw 'The program does not close' }
-& "$user\md-cli.exe" --version
+& "$user\md-cli.exe" --help
 if ($LASTEXITCODE) { throw "md-cli ended with $LASTEXITCODE" }
 
 Write-Host '--- back from a newer version'
