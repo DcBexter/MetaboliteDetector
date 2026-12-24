@@ -1004,8 +1004,8 @@ cargo run --release -p metabolite-detector -- path/to/run.cdf
 example-data/fetch.sh             # Windows: .\example-data\fetch.ps1
 ```
 
-In a git worktree, `node scripts/link-example-data.mjs` links the main checkout's example data (`.ps1` and `.sh`
-do the same), so the golden tests run instead of skipping.
+In a git worktree, `node scripts/link-example-data.mjs` links the main checkout's example data, so the golden
+tests run instead of skipping.
 
 `.github/workflows/ci.yml` runs for every non-draft PR and every push to `main`, with no paths filter, because the required
 checks must report on every PR. Ubuntu runs `cargo fmt --check`, Clippy (warnings fail), the tests through `cargo llvm-cov` and the
