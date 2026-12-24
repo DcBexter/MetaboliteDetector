@@ -79,6 +79,20 @@ pub fn button(ui: &mut egui::Ui, area: Area, stem: &str) {
     });
 }
 
+/// A plot that fills the free height, with its `button` below. The plot leaves room for the button:
+/// if it took all the height, the button would make the window grow in every frame.
+pub fn with_button(ui: &mut egui::Ui, stem: &str, plot: impl FnOnce(&mut egui::Ui)) {
+    let top = ui.cursor().min;
+    let s = ui.spacing();
+    let text = ui.text_style_height(&egui::TextStyle::Button) + 2.0 * s.button_padding.y;
+    let below = s.item_spacing.y + text.max(s.interact_size.y);
+    ui.scope(|ui| {
+        ui.set_max_height(ui.available_height() - below);
+        plot(ui);
+    });
+    button(ui, Area::since(ui, top), stem);
+}
+
 /// The menu entries: pictures of the plot and their size.
 pub fn entries(ui: &mut egui::Ui, area: Area, stem: &str) {
     if !area.rect.is_positive() {

@@ -222,98 +222,102 @@ fn samples_row(
         "Replikatgruppen aus Tabelle",
     ))
     .on_hover_text(hint);
-    ui.horizontal_wrapped(|ui| {
-        if ui
-            .button(lang::t("Table…", "Tabelle…"))
-            .on_hover_text(hint)
-            .clicked()
-            && let Some(p) = rfd::FileDialog::new()
-                .add_filter(
-                    lang::t("Sample table", "Probentabelle"),
-                    &["txt", "tsv", "csv"],
-                )
-                .pick_file()
-        {
-            match std::fs::read_to_string(&p)
-                .map_err(|e| e.to_string())
-                .and_then(|t| SampleTable::parse(&t))
+    // The grid centres a cell that starts as one line in the row's last height, so wrapped lines
+    // would run into the rows below; `vertical` starts at the top.
+    ui.vertical(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .button(lang::t("Table…", "Tabelle…"))
+                .on_hover_text(hint)
+                .clicked()
+                && let Some(p) = rfd::FileDialog::new()
+                    .add_filter(
+                        lang::t("Sample table", "Probentabelle"),
+                        &["txt", "tsv", "csv"],
+                    )
+                    .pick_file()
             {
-                Ok(table) => {
-                    let (file, group) = table.default_columns();
-                    let mut s = Samples {
-                        name: p.file_name().unwrap_or_default().to_string_lossy().into(),
-                        table,
-                        file,
-                        group,
-                        error: None,
-                    };
-                    s.apply(groups);
-                    *samples = Some(s);
-                }
-                Err(e) => *note = msg!("{}: {}", "{}: {}", p.display(), errors::text(&e)),
-            }
-        }
-        let Some(s) = samples else { return };
-        let mut changed = false;
-        let cols = [
-            (
-                "File column",
-                lang::t("File column", "Dateispalte"),
-                lang::t(
-                    "Column with the run file names.",
-                    "Spalte mit den Lauf-Dateinamen.",
-                ),
-                &mut s.file,
-            ),
-            (
-                "Group column",
-                lang::t("Group column", "Gruppenspalte"),
-                lang::t(
-                    "Column with the replicate group.",
-                    "Spalte mit der Replikatgruppe.",
-                ),
-                &mut s.group,
-            ),
-        ];
-        for (id, label, hover, col) in cols {
-            egui::ComboBox::new(id, label)
-                .selected_text(&s.table.columns[*col])
-                .show_ui(ui, |ui| {
-                    for (i, c) in s.table.columns.iter().enumerate() {
-                        changed |= ui.selectable_value(col, i, c).changed();
+                match std::fs::read_to_string(&p)
+                    .map_err(|e| e.to_string())
+                    .and_then(|t| SampleTable::parse(&t))
+                {
+                    Ok(table) => {
+                        let (file, group) = table.default_columns();
+                        let mut s = Samples {
+                            name: p.file_name().unwrap_or_default().to_string_lossy().into(),
+                            table,
+                            file,
+                            group,
+                            error: None,
+                        };
+                        s.apply(groups);
+                        *samples = Some(s);
                     }
-                })
-                .response
-                .on_hover_text(hover);
-        }
-        if changed {
-            s.apply(groups);
-        }
-        match &s.error {
-            Some(e) => {
-                ui.colored_label(ui.visuals().error_fg_color, errors::text(e));
+                    Err(e) => *note = msg!("{}: {}", "{}: {}", p.display(), errors::text(&e)),
+                }
             }
-            None => {
-                let found = (paths.iter())
-                    .filter(|p| groups.contains_key(&run_key(&p.to_string_lossy())))
-                    .count();
-                let n = paths.len();
-                ui.label(tf!(
-                    "{found} of {n} runs in the table",
-                    "{found} von {n} Läufen in der Tabelle"
-                ));
+            let Some(s) = samples else { return };
+            let mut changed = false;
+            let cols = [
+                (
+                    "File column",
+                    lang::t("File column", "Dateispalte"),
+                    lang::t(
+                        "Column with the run file names.",
+                        "Spalte mit den Lauf-Dateinamen.",
+                    ),
+                    &mut s.file,
+                ),
+                (
+                    "Group column",
+                    lang::t("Group column", "Gruppenspalte"),
+                    lang::t(
+                        "Column with the replicate group.",
+                        "Spalte mit der Replikatgruppe.",
+                    ),
+                    &mut s.group,
+                ),
+            ];
+            for (id, label, hover, col) in cols {
+                egui::ComboBox::new(id, label)
+                    .selected_text(&s.table.columns[*col])
+                    .show_ui(ui, |ui| {
+                        for (i, c) in s.table.columns.iter().enumerate() {
+                            changed |= ui.selectable_value(col, i, c).changed();
+                        }
+                    })
+                    .response
+                    .on_hover_text(hover);
             }
-        }
-        if ui
-            .button(lang::t("Remove", "Entfernen"))
-            .on_hover_text(lang::t(
-                "Forget the table; the groups come from the pattern again.",
-                "Die Tabelle verwerfen; die Gruppen kommen wieder aus dem Muster.",
-            ))
-            .clicked()
-        {
-            (*samples, *groups) = (None, SampleGroups::new());
-        }
+            if changed {
+                s.apply(groups);
+            }
+            match &s.error {
+                Some(e) => {
+                    ui.colored_label(ui.visuals().error_fg_color, errors::text(e));
+                }
+                None => {
+                    let found = (paths.iter())
+                        .filter(|p| groups.contains_key(&run_key(&p.to_string_lossy())))
+                        .count();
+                    let n = paths.len();
+                    ui.label(tf!(
+                        "{found} of {n} runs in the table",
+                        "{found} von {n} Läufen in der Tabelle"
+                    ));
+                }
+            }
+            if ui
+                .button(lang::t("Remove", "Entfernen"))
+                .on_hover_text(lang::t(
+                    "Forget the table; the groups come from the pattern again.",
+                    "Die Tabelle verwerfen; die Gruppen kommen wieder aus dem Muster.",
+                ))
+                .clicked()
+            {
+                (*samples, *groups) = (None, SampleGroups::new());
+            }
+        })
     });
     ui.end_row();
 }
@@ -511,6 +515,20 @@ impl Batch {
         });
     }
 
+    /// A loaded sample table, as if picked with "Table…"; for the layout tests.
+    #[cfg(test)]
+    pub fn sample_table(&mut self, name: &str, text: &str) {
+        let table = SampleTable::parse(text).unwrap();
+        let (file, group) = table.default_columns();
+        self.samples = Some(Samples {
+            name: name.into(),
+            table,
+            file,
+            group,
+            error: None,
+        });
+    }
+
     /// Whether the shown table is z-scored; a missing value cannot count as 0 there.
     pub fn z_scored(&self) -> bool {
         self.shown.as_ref().is_some_and(|s| s.0.z_score)
@@ -610,7 +628,7 @@ impl Batch {
     pub fn settings_grid(&mut self, ui: &mut egui::Ui) {
         let s = &mut self.settings;
         let quant = &mut self.quant;
-        egui::Grid::new("batch settings").show(ui, |ui| {
+        egui::Grid::new("batch settings").num_columns(2).show(ui, |ui| {
             row(
                 ui,
                 lang::t(
