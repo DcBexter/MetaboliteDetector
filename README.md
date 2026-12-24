@@ -11,8 +11,6 @@
 <p align="center"><b>Find, identify and quantify substances in GC/MS measurements</b><br>
 For Windows and Linux, in English and German</p>
 
-<p align="center"><img src="https://raw.githubusercontent.com/DcBexter/MetaboliteDetector/main/docs/images/main-window.png" alt="Main window: three runs overlaid, a deconvoluted component and its library hits" width="800"></p>
-
 A fast rewrite of MetaboliteDetector 3.3. It opens your old files and needs neither R nor Qt.
 
 ## Download
@@ -43,6 +41,12 @@ Everything else, with pictures: **[Manual](https://github.com/DcBexter/Metabolit
 - **Libraries:** `.mdlib`, `.lbr`, AMDIS `.msl`, NIST `.msp` and `.sdf`
 
 No data of your own yet? The manual shows how to get [15 example runs](https://github.com/DcBexter/MetaboliteDetector/blob/main/docs/manual.md#example-data).
+
+## A closer look
+
+<p align="center"><img src="https://raw.githubusercontent.com/DcBexter/MetaboliteDetector/main/docs/images/main-window.png" alt="Main window: five runs overlaid, the peaks named Valine, Glycerol and Leucine, and the details of Leucine beside them" width="800"><br>
+<b>Names on the peaks</b><br>
+Overlay your runs and see at once which substances are in them.</p>
 
 ---
 
