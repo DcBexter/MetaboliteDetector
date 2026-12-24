@@ -46,4 +46,4 @@ No data of your own yet? The manual shows how to get [15 example runs](https://g
 
 ---
 
-[MIT License](https://github.com/DcBexter/MetaboliteDetector/blob/main/LICENSE) · [Report a problem](https://github.com/DcBexter/MetaboliteDetector/issues) · [For developers](https://github.com/DcBexter/MetaboliteDetector/blob/main/CONTRIBUTING.md) · [Architecture](https://github.com/DcBexter/MetaboliteDetector/blob/main/docs/architecture.md)
+[MIT License](https://github.com/DcBexter/MetaboliteDetector/blob/main/LICENSE) · [Report a problem](https://github.com/DcBexter/MetaboliteDetector/issues) · [For developers](https://github.com/DcBexter/MetaboliteDetector/blob/main/CONTRIBUTING.md) · [Architecture](https://github.com/DcBexter/MetaboliteDetector/blob/main/docs/architecture.md) · [More software](https://dcbexter.github.io/en/)
