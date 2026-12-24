@@ -986,7 +986,8 @@ environment variables) waits for the app to exit, runs the setup with `/SILENT /
 temp dir and starts the exe again. The setup exists from 0.2.4 on, so older versions are not offered there. In
 `%ProgramFiles%\MetaboliteDetector` (MSI with `ALLUSERS=1`, setup with `/ALLUSERS`) the app only points to the setup. Versions up to 0.2.3
 look for `MetaboliteDetector-<version>-windows-x64.msi`, so 0.2.4 is published with the MSI as well.
-The setup (`packaging/windows.iss`) removes an MSI installation before it copies its files. Without administrator rights
+The setup (`packaging/windows.iss`) removes an MSI installation before it copies its files, unless one of them is in use:
+then it fails and the previous version stays. Without administrator rights
 it leaves an installation for all users alone and offers to start itself again with `/ALLUSERS`.
 `scripts/third_party_licenses.py` writes the licence texts the About window links to.
 

@@ -78,11 +78,21 @@ begin
     ShellExec('runas', ExpandConstant('{srcexe}'), '/ALLUSERS', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
+// Opens the file for writing, which fails while it is in use.
+procedure CheckNotInUse(FileName: String);
+begin
+  if FileExists(FileName) then
+    TFileStream.Create(FileName, fmOpenReadWrite or fmShareExclusive).Free;
+end;
+
 procedure RemoveMsi;
 var
   Product: String;
   Code: Integer;
 begin
+  // Once the MSI is gone, a setup that fails could not bring it back. So nothing may be in the way before.
+  CheckNotInUse(ExpandConstant('{app}\{#Exe}'));
+  CheckNotInUse(ExpandConstant('{app}\md-cli.exe'));
   while MsiProduct(0, Product) do
   begin
     Log('Removing the MSI ' + Product);

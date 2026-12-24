@@ -40,8 +40,16 @@ $silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 # no search for updates while the program runs here
 $null = New-Item $settings -Force -Value "auto=0`n"
 
-Write-Host '--- over the MSI, as the app does it'
+Write-Host '--- a setup that fails leaves the previous version as it was'
 Invoke-Checked msiexec.exe "/i `"$msi`" /qn /norestart"
+$before = (Get-FileHash "$user\metabolite-detector.exe").Hash
+$lock = [IO.File]::Open("$user\md-cli.exe", 'Open', 'Read', 'Read')
+$process = Start-Process $setup "$silent /CURRENTUSER /NOCLOSEAPPLICATIONS" -Wait -PassThru
+$lock.Close()
+if (!$process.ExitCode) { throw 'The setup should have failed: md-cli.exe was in use' }
+if (@(Get-Installed).DisplayVersion -ne '0.2.3' -or (Get-FileHash "$user\metabolite-detector.exe").Hash -ne $before) { throw 'The failed setup changed the previous version' }
+
+Write-Host '--- over the MSI, as the app does it'
 Invoke-Checked $setup '/SILENT /CURRENTUSER /NORESTART'
 Assert-Installed $user $version 'Over the MSI'
 foreach ($place in 'Desktop', 'Programs') {
