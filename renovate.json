@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", ":semanticCommits"],
   "dependencyDashboard": {
     "enabled": false
   },
@@ -21,6 +21,17 @@
   },
   "packageRules": [
     {
+      "description": "The title decides the next version (CONTRIBUTING.md): libraries of others alone make none",
+      "matchPackageNames": ["*"],
+      "semanticCommitType": "chore",
+      "semanticCommitScope": null
+    },
+    {
+      "description": "Our own library and the workflows carry the same tag, their news go into the next version",
+      "matchPackageNames": ["DcBexter/rust-bausteine"],
+      "semanticCommitType": "fix"
+    },
+    {
       "description": "One PR for all non-major updates to save CI runs",
       "matchUpdateTypes": ["minor", "patch", "pin", "digest", "pinDigest"],
       "groupName": "non-major updates"
@@ -29,6 +40,10 @@
       "description": "egui crates only compile together and break on 0.x minors, so keep them out of the general PR",
       "matchPackageNames": ["eframe", "egui", "egui_*", "egui-*"],
       "groupName": "egui"
+    },
+    {
+      "matchPackageNames": ["DcBexter/rust-bausteine"],
+      "groupName": "rust-bausteine"
     },
     {
       "matchManagers": ["github-actions"],

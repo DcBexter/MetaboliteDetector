@@ -29,6 +29,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # HEAD^1 is main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: DcBexter/rust-bausteine
+          ref: df19234e72517fc370743f31924ac52605660097 # v0.4.5
+          path: .gemeinsam
+          persist-credentials: false
+      # The number and the news of the next version come from the pull requests (CONTRIBUTING.md).
+      # Here because this job has no build, so another title is checked again quickly.
+      - name: Title and news
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          # neuerungen-v*: from rust-aufraeumen.yml after a release
+          BOT: ${{ (github.event.pull_request.user.type == 'Bot' || startsWith(github.head_ref, 'neuerungen-v')) && '--bot' || '' }}
+        run: |
+          title=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .title) # the current one, also when run again
+          python3 .gemeinsam/ablauf/version.py pruefen "$title" HEAD^1 $BOT
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-scopes: runtime,development,unknown

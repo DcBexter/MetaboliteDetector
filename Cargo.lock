@@ -986,8 +986,8 @@ dependencies = [
 
 [[package]]
 name = "egui-app-update"
-version = "0.4.2"
-source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.2#83a850dd3178a643d11cce13c0116996c7c9a208"
+version = "0.0.0"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.5#df19234e72517fc370743f31924ac52605660097"
 dependencies = [
  "egui",
  "egui-look",
@@ -1000,8 +1000,8 @@ dependencies = [
 
 [[package]]
 name = "egui-look"
-version = "0.4.2"
-source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.2#83a850dd3178a643d11cce13c0116996c7c9a208"
+version = "0.0.0"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.5#df19234e72517fc370743f31924ac52605660097"
 dependencies = [
  "egui",
  "egui-phosphor",
@@ -2119,14 +2119,14 @@ dependencies = [
 
 [[package]]
 name = "md-cli"
-version = "0.2.4"
+version = "0.0.0"
 dependencies = [
  "md-core",
 ]
 
 [[package]]
 name = "md-core"
-version = "0.2.4"
+version = "0.0.0"
 dependencies = [
  "flate2",
  "nalgebra",
@@ -2162,7 +2162,7 @@ dependencies = [
 
 [[package]]
 name = "metabolite-detector"
-version = "0.2.4"
+version = "0.0.0"
 dependencies = [
  "base64",
  "eframe",
@@ -3276,8 +3276,8 @@ dependencies = [
 
 [[package]]
 name = "rust-bausteine"
-version = "0.4.2"
-source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.2#83a850dd3178a643d11cce13c0116996c7c9a208"
+version = "0.0.0"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.5#df19234e72517fc370743f31924ac52605660097"
 dependencies = [
  "egui-app-update",
 ]

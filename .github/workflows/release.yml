@@ -1,10 +1,14 @@
 name: Release
 # Builds the app and md-cli for Windows (portable exe, setup, and the MSI that versions up to 0.2.3 look for) and Linux (tar.gz).
-# A version tag (v*) publishes them as a GitHub release, vX.Y.Z-rc1 as a pre-release; the tagged commit must already contain this file.
-# PRs that change the release files only build, so the packaging is tested before a tag.
+# Started by hand. With veroeffentlichen=true it also gives the version its number and tag and publishes a GitHub release;
+# those steps are in DcBexter/rust-bausteine. PRs that change the release files only build, so the packaging is tested before.
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      veroeffentlichen:
+        description: Publish a new version
+        type: boolean
+        default: false
   pull_request:
     paths: [.github/workflows/release.yml, packaging/**, scripts/third_party_licenses.py]
 permissions:
@@ -15,8 +19,15 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 jobs:
+  version:
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-vorbereiten.yml@df19234e72517fc370743f31924ac52605660097 # v0.4.5
+    with:
+      veroeffentlichen: ${{ inputs.veroeffentlichen == true }}
   build:
     name: Build (${{ matrix.target }})
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     strategy:
       matrix:
         include:
@@ -31,12 +42,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The part of the setup that all programs share.
+      # What all programs share: the number of the version and part of the setup.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: runner.os == 'Windows'
         with:
           repository: DcBexter/rust-bausteine
-          ref: 83a850dd3178a643d11cce13c0116996c7c9a208 # v0.4.2
+          ref: df19234e72517fc370743f31924ac52605660097 # v0.4.5
           path: .gemeinsam
           persist-credentials: false
       # Installs the toolchain pinned in rust-toolchain.toml.
@@ -44,38 +54,18 @@ jobs:
       # Only for further pushes to the same pull request: a release is always built from scratch.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: github.event_name == 'pull_request'
+      # After the cache, whose key would otherwise change with every version.
+      - run: python3 .gemeinsam/ablauf/version.py eintragen "$VERSION"
+        shell: bash
       # Windows: static C runtime, so the exe runs without the Visual C++ Redistributable.
       - run: cargo build --release --locked -p metabolite-detector -p md-cli
         env:
           RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
-      - name: Version and release notes
-        shell: bash
-        run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then version=${GITHUB_REF_NAME#v}; else version=0.0.0; fi
-          mkdir -p dist
-          awk -v heading="## $version" '$0 == heading { in_entry = 1; next } /^## / { in_entry = 0 } in_entry' \
-            CHANGELOG.md > dist/NOTES.md
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            # The binaries report the Cargo version and the updater compares it, rc suffix included,
-            # so a tag must match it exactly (CONTRIBUTING: bump, then tag).
-            cargo_version=$(cargo metadata --format-version 1 --no-deps --locked \
-              | jq -r '.packages[] | select(.name == "md-cli") | .version')
-            if [ "$version" != "$cargo_version" ]; then
-              echo "::error::Tag $GITHUB_REF_NAME does not match Cargo version $cargo_version"; exit 1
-            fi
-            # Users see these notes on the release page and in the app, so a tag needs an entry.
-            if ! grep -q '[^[:space:]]' dist/NOTES.md; then
-              echo "::error::CHANGELOG.md has no entry \"## $version\""; exit 1
-            fi
-          fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-          # MSI versions must be numeric: v0.1.0-rc1 installs as 0.1.0, PR builds as 0.0.0.
-          echo "MSI_VERSION=${version%%-*}" >> "$GITHUB_ENV"
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: |
           name="MetaboliteDetector-$VERSION-linux-x64"
-          mkdir "$name"
+          mkdir -p dist "$name"
           cp target/release/metabolite-detector target/release/md-cli README.md LICENSE "$name/"
           echo "$GITHUB_SHA" > "$name/COMMIT.txt"
           tar czf "dist/$name.tar.gz" "$name"
@@ -85,9 +75,10 @@ jobs:
         shell: bash
         run: |
           name="MetaboliteDetector-$VERSION-windows-x64"
+          mkdir -p dist
           cp target/release/metabolite-detector.exe "dist/$name-portable.exe"
           dotnet tool install --global wix --version 6.0.2
-          wix build -arch x64 -d Version="$MSI_VERSION" -d BinDir=target/release \
+          wix build -arch x64 -d Version="$VERSION" -d BinDir=target/release \
             packaging/metabolite-detector.wxs -o "dist/$name.msi"
           wix build -arch x64 -d Version=99.0.0 -d BinDir=target/release \
             packaging/metabolite-detector.wxs -o newer.msi
@@ -110,7 +101,7 @@ jobs:
           $uninstallKeys = 'HKCU:', 'HKLM:' | ForEach-Object { "$_\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" }
           $installed = @(Get-ItemProperty $uninstallKeys -ErrorAction Ignore | Where-Object DisplayName -eq 'MetaboliteDetector')
           $installed | Format-List DisplayName, DisplayVersion
-          if ($installed.Count -ne 1 -or $installed[0].DisplayVersion -ne $env:MSI_VERSION) { throw 'The MSI did not replace the newer version' }
+          if ($installed.Count -ne 1 -or $installed[0].DisplayVersion -ne $env:VERSION) { throw 'The MSI did not replace the newer version' }
           $process = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/x `"$msiPath`" /qn /norestart"
           if ($process.ExitCode) { throw "Removing the MSI ended with $($process.ExitCode)" }
       - name: Try the setup
@@ -119,28 +110,26 @@ jobs:
         run: packaging/pruefen.ps1 dist/MetaboliteDetector-Setup.exe newer-Setup.exe $env:VERSION
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.target }}
+          name: paket-${{ matrix.target }} # rust-release.yml publishes everything named paket-*
           path: dist/*
           if-no-files-found: error
           retention-days: 7
-  # Only this job gets write access; it runs no project code.
-  publish:
-    name: Publish release
-    needs: build
-    if: github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  release:
+    needs: [version, build]
+    if: github.event_name == 'workflow_dispatch'
     permissions:
       contents: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          merge-multiple: true
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          PRERELEASE: ${{ contains(github.ref_name, '-') }}
-        run: |
-          sha256sum MetaboliteDetector-* THIRD-PARTY-LICENSES.txt > SHA256SUMS.txt
-          gh release create "$TAG" MetaboliteDetector-* THIRD-PARTY-LICENSES.txt SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --prerelease="$PRERELEASE" --title "MetaboliteDetector $TAG" --notes-file NOTES.md
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-release.yml@df19234e72517fc370743f31924ac52605660097 # v0.4.5
+    with:
+      name: MetaboliteDetector
+      tag: ${{ needs.version.outputs.tag }}
+  cleanup:
+    needs: [version, release]
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-aufraeumen.yml@df19234e72517fc370743f31924ac52605660097 # v0.4.5
+    with:
+      tag: ${{ needs.version.outputs.tag }}
+      pruefungen: '' # main requires "CodeQL", which only a pull request opened by a person starts
