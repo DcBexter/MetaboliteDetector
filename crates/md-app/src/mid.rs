@@ -648,7 +648,7 @@ fn export_buttons(
             .set_file_name(file)
             .save_file()
     {
-        *note = match std::fs::write(&p, text) {
+        *note = match md_core::atomic::write(&p, text) {
             Ok(()) => msg!("Saved {}", "Gespeichert: {}", p.display()),
             Err(e) => msg!("Export failed: {e}", "Export fehlgeschlagen: {e}"),
         };

@@ -39,10 +39,12 @@ fn export_runs(
     cancel: &Cancel,
 ) -> Vec<Msg> {
     let (mut errors, mut used) = (Vec::new(), HashSet::new());
-    // Quitting mid-write leaves `<file>.cdf.tmp` behind (the writer renames it when done): clear them and say so.
+    // Quitting mid-write leaves the unfinished file behind: clear them and say so.
     for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let n = f.file_name().to_string_lossy().into_owned();
-        if n.to_lowercase().ends_with(".cdf.tmp") && std::fs::remove_file(f.path()).is_ok() {
+        let unfinished = md_core::atomic::leftover_of(&n)
+            .is_some_and(|target| target.to_lowercase().ends_with(".cdf"));
+        if unfinished && std::fs::remove_file(f.path()).is_ok() {
             errors.push(msg!(
                 "{n}: leftover of an interrupted export, removed",
                 "{n}: Rest eines abgebrochenen Exports, entfernt"
@@ -239,7 +241,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("md-export-all-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("keep_profile.cdf"), b"old").unwrap();
-        std::fs::write(dir.join("orphan.cdf.tmp"), b"half").unwrap();
+        std::fs::write(dir.join("orphan.cdf.12-0.part"), b"half").unwrap();
         let runs = vec![
             ("a".to_string(), c.clone()),
             ("a".to_string(), c.clone()),
@@ -264,7 +266,7 @@ mod tests {
         assert_eq!(kept, b"old");
         assert_eq!(done.done(), 5);
         assert_eq!(errors.len(), 3);
-        assert!(errors[0].starts_with("orphan.cdf.tmp") && errors[0].contains("removed"));
+        assert!(errors[0].starts_with("orphan.cdf.12-0.part") && errors[0].contains("removed"));
         assert!(errors[1].starts_with("bad_profile.cdf"));
         assert!(errors[2].contains("already exists"));
         // Three runs whose names differ at most in case give three files, plus the kept one.

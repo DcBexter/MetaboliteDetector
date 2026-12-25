@@ -176,7 +176,7 @@ impl Updater {
     fn save(&self) {
         if let Some(file) = &self.file {
             std::fs::create_dir_all(file.parent().unwrap_or(file)).ok();
-            crate::persist::write_atomic(file, text_of(&self.settings).as_bytes()).ok();
+            md_core::atomic::write(file, text_of(&self.settings)).ok();
         }
     }
 

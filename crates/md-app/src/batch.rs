@@ -1172,7 +1172,7 @@ fn frag_button(ui: &mut egui::Ui, t: &Table, scan: &Scan) -> Option<Job<Msg>> {
             })
             .collect();
         let e = frag_export(&shown_runs(&runs, &sources), &compounds);
-        let written = std::fs::write(&p, &e.csv);
+        let written = md_core::atomic::write(&p, &e.csv);
         Msg::new(|| {
             let mut note = match &written {
                 Ok(()) => tf!("Saved {}", "Gespeichert: {}", p.display()),
@@ -1417,7 +1417,7 @@ fn pool_mapping_button(
     if path.extension().is_none_or(|e| e != "txt") {
         path.as_mut_os_string().push(".txt");
     }
-    *note = match std::fs::write(&path, pool_mapping_text(&base, &p)) {
+    *note = match md_core::atomic::write(&path, pool_mapping_text(&base, &p)) {
         Ok(()) => msg!("Saved {}", "Gespeichert: {}", path.display()),
         Err(e) => msg!("Export failed: {e}", "Export fehlgeschlagen: {e}"),
     };

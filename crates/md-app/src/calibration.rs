@@ -408,7 +408,7 @@ impl Calibration {
             if let Some(cal) = &self.cal {
                 if ui.button(t("Save .calib…", ".calib speichern…")).clicked()
                     && let Some(path) = calib_dialog().save_file()
-                    && let Err(e) = std::fs::write(&path, cal.to_calib())
+                    && let Err(e) = md_core::atomic::write(&path, cal.to_calib())
                 {
                     self.error = Some(format!("{}: {e}", path.display()).into());
                 }
@@ -652,7 +652,7 @@ impl Calibration {
                             && let Some(path) = calib_dialog()
                                 .set_file_name(format!("{}.calib", run.name))
                                 .save_file()
-                            && let Err(e) = std::fs::write(&path, cal.to_calib())
+                            && let Err(e) = md_core::atomic::write(&path, cal.to_calib())
                         {
                             self.error = Some(format!("{}: {e}", path.display()).into());
                         }

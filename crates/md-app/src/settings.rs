@@ -380,7 +380,7 @@ impl Settings {
                 let mut file = self.draft.clone();
                 (file.an_deconvolution_width).get_or_insert_with(|| auto_width(times.unwrap_or_default()));
                 self.note = Some(
-                    std::fs::write(&path, file.to_bytes())
+                    md_core::atomic::write(&path, file.to_bytes())
                         .map(|()| msg!("Saved {}", "Gespeichert: {}", path.display()))
                         .map_err(|e| format!("{}: {e}", path.display()).into()),
                 );

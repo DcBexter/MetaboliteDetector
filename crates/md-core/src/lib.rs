@@ -5,6 +5,7 @@ use rayon::prelude::*;
 
 pub mod analysis;
 pub mod andi;
+pub mod atomic;
 pub mod batch;
 pub mod centroid;
 pub mod cmp;

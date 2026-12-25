@@ -139,16 +139,8 @@ pub fn write_with_tic(
         .map_err(AndiError::Write)?;
     stop()?;
     w.close().map_err(AndiError::Write)?;
-    // Temp file + rename: a failed write never leaves the target (maybe the source .cdf) truncated.
-    let path = path.as_ref();
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let result =
-        std::fs::write(&tmp, buf.0.take().into_inner()).and_then(|_| std::fs::rename(&tmp, path));
-    if result.is_err() {
-        std::fs::remove_file(&tmp).ok();
-    }
-    result.map_err(|e| AndiError::Write(e.into()))
+    // Atomic: the target may be the source .cdf.
+    crate::atomic::write(path, buf.0.take().into_inner()).map_err(|e| AndiError::Write(e.into()))
 }
 
 #[derive(Clone, Default)]

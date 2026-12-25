@@ -583,10 +583,7 @@ fn export(run: &str, rows: &[ResultRow]) -> Msg {
     else {
         return Msg::default();
     };
-    match std::fs::File::create(&p)
-        .map(std::io::BufWriter::new)
-        .and_then(|f| write_csv(f, rows))
-    {
+    match md_core::atomic::write_with(&p, |w| write_csv(w, rows)) {
         Ok(()) => {
             let p = p.display();
             msg!("Saved {p}", "{p} gespeichert")

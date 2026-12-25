@@ -9,16 +9,17 @@
 //! (#311, marker `auto_width_once`).
 //!
 //! eframe writes `app.ron` itself, not atomically, so [`guard`] runs before it reads the file and
-//! keeps the last good copy as `app.ron.bak` (the only backup, rewritten via temp file + rename).
+//! keeps the last good copy as `app.ron.bak` (the only backup, rewritten with `md_core::atomic`).
 //! A damaged file is replaced by that copy (#286, #288). Two open windows: the last one to save wins
 //! for settings, panels and libraries; the recent files are merged with the file on disk (#287).
 
 use rust_bausteine::look::menu_button;
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use eframe::egui;
+use md_core::atomic;
 use md_core::settings::{MAX_LEN, keys};
 
 use crate::App;
@@ -420,19 +421,6 @@ fn parse(bytes: &[u8]) -> Option<HashMap<String, String>> {
     ron::de::from_str(std::str::from_utf8(bytes).ok()?).ok()
 }
 
-/// Writes a temp file next to `file`, then renames it over: a crash leaves the old file whole. The
-/// temp file is this process's own, so two windows never write into the same one.
-pub fn write_atomic(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
-    let done = std::fs::File::create(&tmp)
-        .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
-        .and_then(|()| std::fs::rename(&tmp, file));
-    if done.is_err() {
-        std::fs::remove_file(&tmp).ok();
-    }
-    done
-}
-
 /// What [`guard`] tells the user.
 type Note = Result<Msg, Msg>;
 
@@ -489,12 +477,12 @@ fn guard_after(file: Option<PathBuf>, pause: impl FnOnce()) -> (Option<PathBuf>,
     if parse(&bytes).is_some() {
         // A failed copy loses nothing: the file itself is fine.
         if std::fs::read(&bak).ok().as_deref() != Some(&bytes[..]) {
-            write_atomic(&bak, &bytes).ok();
+            atomic::write(&bak, &bytes).ok();
         }
         return (Some(file), None);
     }
     let kept = match std::fs::read(&bak).ok().filter(|b| parse(b).is_some()) {
-        Some(good) => write_atomic(&file, &good).map(|()| {
+        Some(good) => atomic::write(&file, &good).map(|()| {
             msg!(
                 "The last good copy is used.",
                 "Die letzte gute Kopie wird verwendet."

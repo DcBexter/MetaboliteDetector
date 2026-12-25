@@ -2,10 +2,11 @@
 //! or picture (see `plot_export`). Table rows come from the same numbers the plots draw.
 
 use rust_bausteine::look::menu_button;
-use std::io::{BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::io::BufWriter;
+use std::path::Path;
 
 use eframe::egui;
+use md_core::atomic;
 use md_core::csv::{write_columns, write_tsv};
 use md_core::spectrum::{Normalization, normalize};
 
@@ -49,24 +50,12 @@ pub fn shown_spectrum(run: &Run, norm: Normalization) -> (String, Vec<f64>, Vec<
     (title, mz, normalize(&intensity, norm))
 }
 
-/// Writes through `<path>.part` and renames, so a failed export never leaves a half-written file.
+/// Writes an export file, all or nothing; an error names the file.
 pub(crate) fn write_file(
     path: &Path,
     write: impl FnOnce(&mut BufWriter<std::fs::File>) -> std::io::Result<()>,
 ) -> Result<(), Msg> {
-    let mut part = path.as_os_str().to_owned();
-    part.push(".part");
-    let part = PathBuf::from(part);
-    let run = || -> std::io::Result<()> {
-        let mut w = BufWriter::new(std::fs::File::create(&part)?);
-        write(&mut w)?;
-        w.flush()?;
-        std::fs::rename(&part, path)
-    };
-    run().map_err(|e| {
-        std::fs::remove_file(&part).ok();
-        format!("{}: {e}", path.display()).into()
-    })
+    atomic::write_with(path, write).map_err(|e| format!("{}: {e}", path.display()).into())
 }
 
 /// `rect` (points) out of a full-window screenshot taken at `ppp` pixels per point.

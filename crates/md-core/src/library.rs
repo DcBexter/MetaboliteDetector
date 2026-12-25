@@ -1026,26 +1026,12 @@ pub fn read_mdlib(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, Librar
     parse_mdlib(&std::fs::read_to_string(path)?)
 }
 
-/// Saves `compounds` as `.mdlib`. Writes `<path>.tmp` first and renames it over `path`, so a failed
-/// save never leaves half a library behind.
+/// Saves `compounds` as `.mdlib`, all or nothing ([`crate::atomic`]).
 pub fn save_mdlib(
     path: impl AsRef<Path>,
     compounds: &[LibraryCompound],
 ) -> Result<(), LibraryError> {
-    let path = path.as_ref();
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    // Synced before the rename, so a crash cannot leave an empty file under the real name.
-    let result = std::fs::File::create(&tmp)
-        .and_then(|mut f| {
-            std::io::Write::write_all(&mut f, write_mdlib(compounds).as_bytes())?;
-            f.sync_all()
-        })
-        .and_then(|()| std::fs::rename(&tmp, path));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    Ok(result?)
+    Ok(crate::atomic::write(path, write_mdlib(compounds))?)
 }
 
 /// Writes compounds as `.mdlib` text; [`parse_mdlib`] reads every field back bit for bit, except
@@ -1884,12 +1870,8 @@ NUM PEAKS: 3
         let path = std::env::temp_dir().join(format!("md-core-{}.mdlib", std::process::id()));
         save_mdlib(&path, &lib).unwrap();
         let again = read_mdlib(&path);
-        let mut tmp = path.clone().into_os_string();
-        tmp.push(".tmp");
-        let tmp_left = Path::new(&tmp).exists();
         std::fs::remove_file(&path).unwrap();
         assert_eq!(again.unwrap(), lib);
-        assert!(!tmp_left);
     }
 
     #[test]

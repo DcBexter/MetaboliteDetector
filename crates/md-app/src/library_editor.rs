@@ -192,7 +192,7 @@ impl LibraryEditor {
                         .extension()
                         .is_some_and(|e| e.eq_ignore_ascii_case("msl"))
                     {
-                        std::fs::write(&path, text)
+                        md_core::atomic::write(&path, text)
                             .err()
                             .map(|e| format!("{}: {e}", path.display()).into())
                     } else {

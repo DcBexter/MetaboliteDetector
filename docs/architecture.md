@@ -57,7 +57,8 @@ crates/md-core/         library: data model, import/export, analysis algorithms 
   src/library_add.rs    add a found component to a library, copy RTs into a target library
   src/spectrum.rs       spectrum normalisation (none, base peak, unit, relative)
   src/stats.rs          two-group biomarker table (Welch/paired t-test), five-number summary, PCA
-  src/csv.rs            CSV writer for plotted series
+  src/csv.rs            text rules of every table export (quoting, formula guard) and the CSV of plotted series
+  src/atomic.rs         writes a user's file all or nothing (new file beside it, then renamed)
   examples/perf.rs      performance smoke test on synthetic large runs
   examples/batch.rs     batch quantification timing on real files
   tests/                integration tests (example data, golden test against the old version)
@@ -593,8 +594,8 @@ components and RIs the search used, so it costs no second pass; a failed write, 
 batch map to (two `x.cdf` into one folder, neither is saved; names compared without case on Windows and
 macOS), or a name that is itself an input of the batch, is an error of that run and keeps its result.
 `.cmp` inputs are not saved again. In a folder a FastFlight run (`r1/MsData.FFT`) is saved as `r1.cmp`.
-`write_cmp` writes a new `<name>.<pid>.part` and renames it, so a failed write leaves no broken `.cmp`; an existing
-file is replaced, as by the old wizard.
+`write_cmp` is atomic (`md_core::atomic`), so a failed write leaves no broken `.cmp`; an existing file is replaced, as
+by the old wizard.
 
 Test `crates/md-core/tests/old_results.rs` checks files the old binary wrote itself (never committed):
 
@@ -764,8 +765,7 @@ end
   noise factor and the model values. `formula` is `begin end formula` (formula escaped like text, may be
   empty), `mid_size` is `begin end size`.
 - Reading is a trust boundary like `.lbr`: files over 1 GiB are rejected, every error names its line.
-  `save_mdlib` writes `<file>.tmp`, syncs it to disk and renames it over the target, so a failed save
-  never leaves half a library.
+  `save_mdlib` is atomic (`md_core::atomic`), so a failed save never leaves half a library.
 
 The library editor (File → Library editor…, `crates/md-app/src/library_editor.rs`) edits a copy of
 the open library or a new one: create, delete and rename compounds, add the selected component of the
@@ -823,8 +823,12 @@ Spectra are centroid in this rewrite (NetCDF and `.bin` hold ions, not profile p
 profile/centroid switch. File → Export (`crates/md-app/src/export.rs`) writes the shown chromatogram of the
 active run (TIC and/or SIC, every scan, not the decimated plot points) and the shown spectrum (with the
 chosen normalisation) as CSV through `md_core::csv::write_columns`, and each plot as PNG. PNG is a crop of
-egui's own window screenshot, so it looks exactly like the screen. Files are written to `<name>.part` and
-renamed.
+egui's own window screenshot, so it looks exactly like the screen.
+
+Every file the user saves (exports, libraries, settings, calibrations, `app.ron.bak`) goes through `md_core::atomic`:
+a new `<name>.<pid>-<n>.part` beside the target, synced to disk and renamed over it, so a full disk or a crash
+leaves the old file whole. A symlink stays a link, the rights of an existing file stay, and a read-only or locked
+file is an error instead of being replaced. Only eframe's own `app.ron` is not written this way (see `persist.rs`).
 
 ## Component panel and spectrum comparison
 
