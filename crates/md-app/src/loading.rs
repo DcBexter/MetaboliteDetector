@@ -1,7 +1,7 @@
 //! Opening files and keeping the per-run background results (loading, SIC) up to date.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
 use eframe::egui;
@@ -11,9 +11,55 @@ use crate::lang::{Msg, msg, t};
 use crate::settings::{self, Key};
 use crate::{App, Job, Loaded, Run};
 
+/// Limits how many files are read and analysed at once by their size, because a run needs about half
+/// as much memory again until it is loaded: small runs all load together, large ones take turns.
+struct Gate {
+    /// Bytes of the files that are being loaded.
+    busy: Mutex<u64>,
+    done: Condvar,
+}
+
+static GATE: Gate = Gate::new();
+
+impl Gate {
+    /// Seven runs of 36 000 scans x 500 ions; less costs time, more only memory (docs/architecture.md).
+    const BYTES: u64 = 1 << 30;
+
+    const fn new() -> Self {
+        Self {
+            busy: Mutex::new(0),
+            done: Condvar::new(),
+        }
+    }
+
+    /// Waits until a file of `size` bytes fits in; one of any size does when nothing else loads.
+    fn enter(&self, size: u64) -> Turn<'_> {
+        let busy = self.busy.lock().unwrap();
+        let full = |busy: &mut u64| *busy > 0 && *busy + size > Self::BYTES;
+        *self.done.wait_while(busy, full).unwrap() += size;
+        Turn(self, size)
+    }
+}
+
+/// A file's place in the [`Gate`] until it is dropped, also by a panic.
+struct Turn<'a>(&'a Gate, u64);
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        *self.0.busy.lock().unwrap() -= self.1;
+        self.0.done.notify_all();
+    }
+}
+
 /// Reads and analyses one run on a job thread. The read itself cannot be interrupted; a set `cancel`
 /// stops before the analysis and inside it.
 fn load_run(p: &Path, key: Key, correct: bool, cancel: &Cancel) -> Result<Loaded, Msg> {
+    // A missing file fails when it is read.
+    let _turn = GATE.enter(p.metadata().map_or(0, |m| m.len()));
+    // Cancelled while it waited.
+    if cancel.is_cancelled() {
+        return Err(format!("{}: cancelled", p.display()).into());
+    }
     md_core::read_run(p)
         .map(|mut data| {
             data.set_baseline_correction(correct);
@@ -70,7 +116,7 @@ fn load_run(p: &Path, key: Key, correct: bool, cancel: &Cancel) -> Result<Loaded
 }
 
 impl App {
-    /// Every file loads on its own thread, so many runs load in parallel.
+    /// Every file loads on its own thread, so many runs load in parallel ([`Gate`]).
     pub fn open(&mut self, ctx: &egui::Context, path: PathBuf) {
         let p = path.clone();
         let key = self.settings.key();
@@ -161,6 +207,20 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn small_files_load_together_and_large_ones_take_turns() {
+        let gate = Gate::new();
+        let small: Vec<_> = (0..100).map(|_| gate.enter(6 << 20)).collect();
+        std::thread::scope(|s| {
+            let large = s.spawn(|| drop(gate.enter(2 * Gate::BYTES)));
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            assert!(!large.is_finished());
+            drop(small);
+            large.join().unwrap();
+        });
+        assert_eq!(*gate.busy.lock().unwrap(), 0);
+    }
 
     #[test]
     fn a_cancelled_open_stops_before_the_analysis() {
