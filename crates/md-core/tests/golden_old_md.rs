@@ -213,7 +213,7 @@ fn exact_mass_run(c: &Chromatogram) -> Chromatogram {
 
 /// Writes the exact-mass cache for `make-reference.sh --exact-masses` to `$MD_HIGH_RESOLUTION_OUT`.
 #[test]
-#[ignore]
+#[ignore = "generator for make-reference.sh, writes to MD_HIGH_RESOLUTION_OUT"]
 fn write_exact_mass_run() {
     let out = std::env::var("MD_HIGH_RESOLUTION_OUT").expect("MD_HIGH_RESOLUTION_OUT");
     let c = md_core::andi::read(example_dir().join("7235eg04.cdf")).unwrap();
@@ -240,7 +240,7 @@ fn matches_old_version_on_an_exact_mass_run() {
 
 /// Writes the high-resolution run for make-reference.sh to `$MD_HIGH_RESOLUTION_OUT`.
 #[test]
-#[ignore]
+#[ignore = "generator for make-reference.sh, writes to MD_HIGH_RESOLUTION_OUT"]
 fn write_high_resolution_run() {
     let out = std::env::var("MD_HIGH_RESOLUTION_OUT").expect("MD_HIGH_RESOLUTION_OUT");
     let c = md_core::andi::read(example_dir().join("7235eg04.cdf")).unwrap();

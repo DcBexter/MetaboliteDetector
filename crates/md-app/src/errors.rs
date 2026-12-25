@@ -198,6 +198,14 @@ mod tests {
         let io = || std::io::Error::other("x");
         let mut errors: Vec<String> = [
             // Typed errors.
+            AndiError::NotFound.to_string(),
+            AndiError::Folder.to_string(),
+            AndiError::Read(io()).to_string(),
+            AndiError::NotNetcdf.to_string(),
+            AndiError::Version.to_string(),
+            AndiError::Damaged("the file is cut off").to_string(),
+            AndiError::Damaged("invalid header").to_string(),
+            AndiError::Damaged("its variables overlap").to_string(),
             AndiError::MissingVariable("mass_values").to_string(),
             AndiError::Inconsistent("one TIC per scan needed".into()).to_string(),
             DiskScanError::Magic(5).to_string(),
@@ -227,7 +235,7 @@ mod tests {
             "could not save a.cmp: disk full".into(),
             "not saved: a.cmp is an input of this batch".into(),
             "not saved: another run is also saved as a.cmp".into(),
-            "Warning: No fragment (FRAG) defined for compound A".into(),
+            "Warning: No fragment (FRAG) defined for substance A".into(),
             "Error: Can not parse \"x\". SYNTAX(e.g): (174/8)(261/5)".into(),
             // Parsers.
             err(parse_targetsearch("x")),

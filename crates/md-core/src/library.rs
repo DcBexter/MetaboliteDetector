@@ -133,6 +133,9 @@ const MIN_COMPOUND_BYTES: usize = 36 + 56 + 24;
 // shortcut: whole library in RAM, capped so a gzip bomb cannot exhaust memory; raise it when real
 // libraries come close.
 const MAX_LBR_BYTES: u64 = 1 << 30;
+/// Memory for the lists of one file. Real lists are about as large as in the file, so [`MAX_LBR_BYTES`]
+/// comes first for them.
+const MAX_LIST_BYTES: usize = 2 << 30;
 
 /// Reads a `.lbr` file (gzip, or an already decompressed payload).
 pub fn read_lbr(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, LibraryError> {
@@ -141,7 +144,7 @@ pub fn read_lbr(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, LibraryE
 
 /// Parses `.lbr` bytes of versions 2 to 5 (the old program writes 5); every length and check value is
 /// validated.
-pub fn parse_lbr(bytes: &[u8]) -> Result<Vec<LibraryCompound>, LibraryError> {
+pub(crate) fn parse_lbr(bytes: &[u8]) -> Result<Vec<LibraryCompound>, LibraryError> {
     let unzipped;
     let data = if bytes.starts_with(&[0x1f, 0x8b]) {
         unzipped = gunzip(bytes)?;
@@ -158,23 +161,26 @@ pub fn parse_lbr(bytes: &[u8]) -> Result<Vec<LibraryCompound>, LibraryError> {
     }
     let compounds = r.list(MIN_COMPOUND_BYTES, |r| read_compound(r, version))?;
     if r.remaining() != 0 {
-        return r.corrupt(format!("{} bytes after the last compound", r.remaining()));
+        return r.corrupt(format!("{} bytes after the last substance", r.remaining()));
     }
     Ok(compounds)
 }
 
+/// Unpacks a `.lbr` or `.cmp` file. The old files shrink to about a fifth; one that shrinks to less than
+/// a hundredth (deflate reaches a thousandth) is a gzip bomb.
 pub(crate) fn gunzip(bytes: &[u8]) -> Result<Vec<u8>, LibraryError> {
+    let max = (bytes.len() as u64 * 100).clamp(1 << 24, MAX_LBR_BYTES);
     let mut out = Vec::new();
     flate2::read::MultiGzDecoder::new(bytes)
-        .take(MAX_LBR_BYTES + 1)
+        .take(max + 1)
         .read_to_end(&mut out)
         .map_err(|e| LibraryError::Corrupt {
             offset: 0,
             reason: format!("gzip: {e}"),
         })?;
-    if out.len() as u64 > MAX_LBR_BYTES {
+    if out.len() as u64 > max {
         return Err(LibraryError::Unsupported(format!(
-            "libraries larger than {MAX_LBR_BYTES} bytes uncompressed"
+            "libraries larger than {max} bytes uncompressed"
         )));
     }
     Ok(out)
@@ -239,7 +245,7 @@ pub(crate) fn read_compound_record(
     let n_peaks = r.u32()?;
     if n_peaks != 0 && version < 4 {
         return Err(LibraryError::Unsupported(
-            "version 2 and 3 compounds with peak records (layout unknown)".into(),
+            "version 2 and 3 substances with peak records (layout unknown)".into(),
         ));
     }
     let n = r.count(n_peaks as usize, PEAK_BYTES)?;
@@ -262,7 +268,7 @@ pub(crate) fn read_compound_record(
     let id = r.i64()?;
     let expected = (quant_ions.len() + feature_list.len() + name_bytes.len()) as u32;
     if r.u32()? != expected.wrapping_add(n_peaks) {
-        return r.corrupt("compound check value mismatch");
+        return r.corrupt("substance check value mismatch");
     }
 
     Ok(LibraryCompound {
@@ -326,11 +332,17 @@ pub(crate) fn read_model(r: &mut Reader) -> Result<LibraryModel, LibraryError> {
 pub(crate) struct Reader<'a> {
     data: &'a [u8],
     pos: usize,
+    /// Bytes the lists may still take in memory.
+    memory: usize,
 }
 
 impl<'a> Reader<'a> {
     pub(crate) fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0 }
+        Self {
+            data,
+            pos: 0,
+            memory: MAX_LIST_BYTES,
+        }
     }
 
     pub(crate) fn remaining(&self) -> usize {
@@ -392,6 +404,14 @@ impl<'a> Reader<'a> {
     ) -> Result<Vec<T>, LibraryError> {
         let n = self.u32()? as usize;
         let n = self.count(n, min_bytes)?;
+        // An empty string takes 4 bytes in the file and 24 in memory.
+        self.memory = (n.checked_mul(size_of::<T>()))
+            .and_then(|bytes| self.memory.checked_sub(bytes))
+            .ok_or_else(|| {
+                LibraryError::Unsupported(format!(
+                    "libraries that need more than {MAX_LIST_BYTES} bytes of memory"
+                ))
+            })?;
         let mut out = Vec::with_capacity(n);
         for _ in 0..n {
             out.push(item(self)?);
@@ -448,14 +468,22 @@ pub fn is_nist(path: impl AsRef<Path>) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("sdf"))
 }
 
+/// Records the imported file in every compound like the old program, but by its name only: a saved
+/// library is passed on, and a folder often names a person.
+fn note_import(compounds: &mut [LibraryCompound], path: &Path) {
+    let path = path.to_string_lossy();
+    // Both separators on every system: a path may come from a script or a network share.
+    let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
+    for c in compounds {
+        c.sources.push(format!("Initial import from {name}"));
+    }
+}
+
 /// Imports NIST text (see [`parse_nist`]); each compound records the file as its source.
 pub fn import_nist(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, LibraryError> {
     let path = path.as_ref();
     let mut compounds = parse_nist(&text(&std::fs::read(path)?))?;
-    for c in &mut compounds {
-        c.sources
-            .push(format!("Initial import from{}", path.display()));
-    }
+    note_import(&mut compounds, path);
     Ok(compounds)
 }
 
@@ -464,7 +492,7 @@ pub fn import_nist(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, Libra
 /// trimmed and joined with `\n`. Lines before the first field (an SDF mol block) are ignored. Like the
 /// old `SQLLibrary::importNIST`, only peaks with m/z > 69 and intensity > 0 are kept and records without
 /// such a peak are skipped. A file without any kept record is an error (e.g. a chemistry SDF file).
-pub fn parse_nist(text: &str) -> Result<Vec<LibraryCompound>, LibraryError> {
+pub(crate) fn parse_nist(text: &str) -> Result<Vec<LibraryCompound>, LibraryError> {
     let mut out = Vec::new();
     let mut fields: Vec<(&str, String)> = Vec::new();
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -533,10 +561,7 @@ fn nist_record(fields: &[(&str, String)]) -> Option<LibraryCompound> {
 pub fn import_msl(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, LibraryError> {
     let path = path.as_ref();
     let mut compounds = parse_msl(&text(&std::fs::read(path)?))?;
-    for c in &mut compounds {
-        c.sources
-            .push(format!("Initial import from{}", path.display()));
-    }
+    note_import(&mut compounds, path);
     Ok(compounds)
 }
 
@@ -544,10 +569,7 @@ pub fn import_msl(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, Librar
 pub fn import_targetsearch(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, LibraryError> {
     let path = path.as_ref();
     let mut compounds = parse_targetsearch(&text(&std::fs::read(path)?))?;
-    for c in &mut compounds {
-        c.sources
-            .push(format!("Initial import from{}", path.display()));
-    }
+    note_import(&mut compounds, path);
     Ok(compounds)
 }
 
@@ -770,39 +792,6 @@ fn copy_to_combined(c: &mut LibraryCompound) {
     c.ion_freq = s.masses.iter().map(|&m| (m, 1)).collect();
 }
 
-/// Writes compounds as AMDIS MSL text that [`parse_msl`] reads back with identical spectra.
-pub fn write_msl(compounds: &[LibraryCompound]) -> String {
-    // A line break inside a value would start a new record on import.
-    let one_line = |s: &str| s.replace(['\r', '\n'], " ");
-    let mut s = String::new();
-    for c in compounds {
-        let sp = &c.spectrum;
-        let _ = writeln!(s, "NAME: {}", one_line(&c.name));
-        let _ = writeln!(s, "RI: {}", sp.ri);
-        let _ = writeln!(s, "RT: {}", sp.rt_ms / 60_000.0);
-        if !c.quant_ions.is_empty() {
-            let ions: Vec<_> = c.quant_ions.iter().map(f32::to_string).collect();
-            let _ = writeln!(s, "QUANTIFICATION: {}", ions.join(" "));
-        }
-        let _ = writeln!(s, "RESOLUTION: {}", sp.bin_width);
-        for (k, v) in &c.features {
-            let _ = writeln!(s, "{}: {}", one_line(k), one_line(v));
-        }
-        let _ = writeln!(s, "NUM PEAKS: {}", sp.masses.len());
-        let pairs: Vec<_> = sp
-            .masses
-            .iter()
-            .zip(&sp.values)
-            .map(|(m, v)| format!("({m} {v})"))
-            .collect();
-        for line in pairs.chunks(5) {
-            let _ = writeln!(s, "{}", line.join(" "));
-        }
-        s.push('\n');
-    }
-    s
-}
-
 /// The three export types of the old "Export Library" dialog (`LibrarySearch::exportMSL`,
 /// docs/reverse-engineering/file-formats.md section 6.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -927,7 +916,7 @@ fn weighted_peak(ms: &[f32], vs: &[i32], threshold: f64) -> Option<(f32, i32, f6
     (sum != 0.0 && weighted != 0.0).then(|| ((weighted / sum) as f32, sum as i32, width))
 }
 
-/// Writes compounds as the old program does for `kind`, byte for byte. Unlike [`write_msl`] this is for
+/// Writes compounds as the old program does for `kind`, byte for byte. This is for
 /// other programs (AMDIS): it rounds RT, RI and quantification ions to four decimals, so reading it
 /// back is not exact, and a `;` inside a feature value starts a new `KEY:` line. `fwhm` is `SF_FWHM`
 /// of the centroiding.
@@ -1026,26 +1015,12 @@ pub fn read_mdlib(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, Librar
     parse_mdlib(&std::fs::read_to_string(path)?)
 }
 
-/// Saves `compounds` as `.mdlib`. Writes `<path>.tmp` first and renames it over `path`, so a failed
-/// save never leaves half a library behind.
+/// Saves `compounds` as `.mdlib`, all or nothing ([`crate::atomic`]).
 pub fn save_mdlib(
     path: impl AsRef<Path>,
     compounds: &[LibraryCompound],
 ) -> Result<(), LibraryError> {
-    let path = path.as_ref();
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    // Synced before the rename, so a crash cannot leave an empty file under the real name.
-    let result = std::fs::File::create(&tmp)
-        .and_then(|mut f| {
-            std::io::Write::write_all(&mut f, write_mdlib(compounds).as_bytes())?;
-            f.sync_all()
-        })
-        .and_then(|()| std::fs::rename(&tmp, path));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    Ok(result?)
+    Ok(crate::atomic::write(path, write_mdlib(compounds))?)
 }
 
 /// Writes compounds as `.mdlib` text; [`parse_mdlib`] reads every field back bit for bit, except
@@ -1172,7 +1147,7 @@ pub fn parse_mdlib(text: &str) -> Result<Vec<LibraryCompound>, LibraryError> {
             ("compound", None) => cur = Some((LibraryCompound::new(""), n, Vec::new())),
             ("end", Some((_, start, seen))) => {
                 if !seen.contains(&"name") {
-                    return Err(err(*start, "compound without `name`".into()));
+                    return Err(err(*start, "substance without `name`".into()));
                 }
                 out.extend(cur.take().map(|(c, ..)| c));
             }
@@ -1193,7 +1168,7 @@ pub fn parse_mdlib(text: &str) -> Result<Vec<LibraryCompound>, LibraryError> {
         }
     }
     if let Some((_, start, _)) = cur {
-        return Err(err(start, "compound without `end`".into()));
+        return Err(err(start, "substance without `end`".into()));
     }
     Ok(out)
 }
@@ -1350,6 +1325,51 @@ fn unescape(s: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_import_records_the_file_name_without_folders() {
+        for path in [
+            r"C:\Users\Erika\lib.msl",
+            "/home/erika/lib.msl",
+            r"\\host/share\lib.msl",
+            "lib.msl",
+        ] {
+            let mut c = [LibraryCompound::new("A")];
+            note_import(&mut c, Path::new(path));
+            assert_eq!(c[0].sources, ["Initial import from lib.msl"]);
+        }
+        // What a library already says stays as it is.
+        let mut old = LibraryCompound::new("A");
+        old.sources = vec![r"Initial import fromC:\Users\Erika\old.msl".into()];
+        let back = parse_mdlib(&write_mdlib(std::slice::from_ref(&old))).unwrap();
+        assert_eq!(back[0].sources, old.sources);
+    }
+
+    #[test]
+    fn gzip_bombs_are_refused() {
+        use std::io::Write as _;
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all(&vec![0; (1 << 24) + 1]).unwrap();
+        let bomb = gz.finish().unwrap();
+        assert!(bomb.len() * 100 < 1 << 24);
+        assert!(matches!(
+            parse_lbr(&bomb),
+            Err(LibraryError::Unsupported(e)) if e.contains("16777216 bytes uncompressed")
+        ));
+    }
+
+    #[test]
+    fn a_list_that_needs_too_much_memory_is_refused_first() {
+        // Two empty names: 8 bytes in the file, 48 in memory.
+        let bytes = [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let read = |memory| {
+            let mut r = Reader::new(&bytes);
+            r.memory = memory;
+            r.list(4, Reader::string)
+        };
+        assert_eq!(read(48).unwrap(), ["", ""]);
+        assert!(matches!(read(47), Err(LibraryError::Unsupported(_))));
+    }
+
     #[test]
     fn targetsearch_library_txt_opens() {
         let dir = std::env::temp_dir().join(format!("md-core-ts-{}", std::process::id()));
@@ -1558,7 +1578,7 @@ mod tests {
         // The compound check value counts the peaks.
         // After the model: name, fwhm, integrals, 2 ion sets, 1 feature, drt, time stamp, id.
         let check = model + 98 + 15 + 4 + 4 + 8 + 4 + 4 + 21 + 24;
-        assert!(set(check, 13).contains("compound check"));
+        assert!(set(check, 13).contains("substance check"));
     }
 
     #[test]
@@ -1629,7 +1649,7 @@ mod tests {
         (174.05 1)\n\nNAME: Empty\nNUM PEAKS: 0\n";
 
     #[test]
-    fn msl_import_and_round_trip() {
+    fn msl_import_reads_every_field() {
         let lib = parse_msl(MSL).unwrap();
         let [g, e] = &lib[..] else { panic!() };
         assert_eq!(g.name, "Glycine 2TMS");
@@ -1641,13 +1661,6 @@ mod tests {
         assert_eq!(g.spectrum.values, [99, 733, 10, 1000, 462, 1]);
         assert_eq!(g.comb_spec[1], (73.0, 733));
         assert!(e.spectrum.masses.is_empty());
-
-        let mut again = parse_msl(&write_msl(&lib)).unwrap();
-        for (a, b) in again.iter_mut().zip(&lib) {
-            assert!((a.spectrum.rt_ms - b.spectrum.rt_ms).abs() < 1e-6);
-            a.spectrum.rt_ms = b.spectrum.rt_ms;
-        }
-        assert_eq!(again, lib);
     }
 
     /// MSP files (MoNA, MS-DIAL) write the retention index as `Retention_index:`, which the old program
@@ -1743,7 +1756,12 @@ RT:-1.0000
     fn msl_export_keeps_one_record_per_compound() {
         let mut c = parse_msl("NAME: x\nNUM PEAKS: 0\n").unwrap().remove(0);
         c.name = "two\nNAME: lines".into();
-        assert_eq!(parse_msl(&write_msl(&[c])).unwrap().len(), 1);
+        assert_eq!(
+            parse_msl(&write_msl_as(&[c], MslType::Profile, 0.5))
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -1884,12 +1902,8 @@ NUM PEAKS: 3
         let path = std::env::temp_dir().join(format!("md-core-{}.mdlib", std::process::id()));
         save_mdlib(&path, &lib).unwrap();
         let again = read_mdlib(&path);
-        let mut tmp = path.clone().into_os_string();
-        tmp.push(".tmp");
-        let tmp_left = Path::new(&tmp).exists();
         std::fs::remove_file(&path).unwrap();
         assert_eq!(again.unwrap(), lib);
-        assert!(!tmp_left);
     }
 
     #[test]

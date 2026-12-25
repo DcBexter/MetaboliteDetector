@@ -98,7 +98,7 @@ pub struct Summary {
 }
 
 /// `x` are the group's values of one substance, a missing value as 0.
-pub fn summary(x: &[f64]) -> Summary {
+pub(crate) fn summary(x: &[f64]) -> Summary {
     let kept: Vec<f64> = x
         .iter()
         .copied()
@@ -119,7 +119,7 @@ pub fn summary(x: &[f64]) -> Summary {
 
 /// Two-sided p of Student's t-test with pooled variance (the old "P (blank)"); `None` below three
 /// values in total, where the degrees of freedom vanish.
-pub fn student(x: &[f64], y: &[f64]) -> Option<f64> {
+pub(crate) fn student(x: &[f64], y: &[f64]) -> Option<f64> {
     let (n1, n2) = (x.len() as f64, y.len() as f64);
     let df = n1 + n2 - 2.0;
     if df < 1.0 || x.is_empty() || y.is_empty() {
@@ -254,7 +254,7 @@ fn paired(t: &Table, row: usize, c: &TwoGroups) -> Option<f64> {
 
 /// Welch's t-test, two-sided p (alglib `unequalvariancettest`, `both`): 1 for fewer than two values
 /// or no spread in a sample.
-pub fn welch(x: &[f64], y: &[f64]) -> f64 {
+pub(crate) fn welch(x: &[f64], y: &[f64]) -> f64 {
     if x.len() < 2 || y.len() < 2 {
         return 1.0;
     }
@@ -471,11 +471,7 @@ pub fn write_csv(t: &Table, r: &[Biomarker], mut w: impl Write) -> std::io::Resu
         "Substance,RT_s,Hits_1,Hits_2,Mean_1,Mean_2,SD_1,SD_2,Ratio,P_value"
     )?;
     for r in r {
-        let name = &t.rows[r.row].name;
-        let name = match name.contains([',', '"', '\n', '\r']) {
-            true => format!("\"{}\"", name.replace('"', "\"\"")),
-            false => name.clone(),
-        };
+        let name = crate::csv::text_cell(&t.rows[r.row].name);
         let p = r.p.map(|p| p.to_string()).unwrap_or_default();
         writeln!(
             w,
@@ -885,12 +881,19 @@ mod tests {
         assert!((welch(&[1.0, 1.1, 0.9], &[100.0, 101.0, 99.0]) - 2.87141e-5).abs() < 1e-10);
         let t = table();
         let r = compare(&t, &groups(Samples::Independent, true));
-        let mut out = Vec::new();
-        write_csv(&t, &r, &mut out).unwrap();
-        let out = String::from_utf8(out).unwrap();
+        let csv = |t: &Table| {
+            let mut out = Vec::new();
+            write_csv(t, &r, &mut out).unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        let out = csv(&t);
         assert!(out.starts_with(
             "Substance,RT_s,Hits_1,Hits_2,Mean_1,Mean_2,SD_1,SD_2,Ratio,P_value\ns0,0,4,4,"
         ));
         assert_eq!(out.lines().count(), 7);
+        // A name a spreadsheet would run as a formula is guarded.
+        let mut odd = t.clone();
+        odd.rows[0].name = "+s0".into();
+        assert_eq!(csv(&odd), out.replace("\ns0,", "\n'+s0,"));
     }
 }

@@ -2,7 +2,7 @@
 # Imports a FastFlight run with the old MetaboliteDetector 3.3 importer and writes its .bin/.idx cache,
 # for the test matches_old_importer (crates/md-core/tests/fastflight.rs). Never commit the output.
 # Run on Linux/WSL with the old binary installed (or MD_APP pointing to it), g++ and nm:
-#   MD_FF_SYNTH=DIR cargo test -p md-core --test fastflight write_synthetic
+#   MD_FF_SYNTH=DIR cargo test -p md-core --test fastflight -- --ignored write_synthetic
 #   docs/reverse-engineering/tools/fastflight/make-cache.sh DIR
 #   MD_FF_OLD=DIR cargo test -p md-core --test fastflight matches_old_importer
 # DIR holds MsData.FFT, MsData.FFC and one .mzcalib (calib.mzcalib); the cache goes to DIR/old/synthetic.*

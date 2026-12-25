@@ -146,10 +146,11 @@ fn materialize<'a>(
     buf
 }
 
+/// Masses from here on are in no run; tables with one entry per nominal mass end there.
 const MASS_LIMIT: usize = 1 << 16;
 
 /// Nominal mass `k` for m/z in `[k - 0.5, k + 0.5)`, the same intervals `IonTraces::new` scans.
-fn nominal(mz: f32) -> Option<usize> {
+pub(crate) fn nominal(mz: f32) -> Option<usize> {
     let m = (mz + 0.5).floor();
     (m >= 0.0 && m < MASS_LIMIT as f32).then_some(m as usize)
 }
@@ -303,11 +304,11 @@ const SPARSE_FILL_RATIO: usize = 4;
 
 /// Upper bound for the ion-major index (masses × scans × 4 bytes, or 8 bytes per point sparse). Real runs need well under 1 GiB;
 /// a corrupt file with huge scan or mass counts must fail instead of exhausting memory.
-pub const MAX_TRACE_BYTES: usize = 8 << 30;
+pub(crate) const MAX_TRACE_BYTES: usize = 8 << 30;
 
 /// Upper bound for masses × scans, sparse or not: detection reads every cell once (a few seconds at the
 /// bound), so a corrupt exact-mass file with a distinct m/z per point must fail instead of running O(n²).
-pub const MAX_TRACE_CELLS: usize = 8 << 30;
+pub(crate) const MAX_TRACE_CELLS: usize = 8 << 30;
 
 #[derive(Debug, Clone, Copy, thiserror::Error, PartialEq, Eq)]
 #[error("ion index of {masses} masses x {scans} scans needs more than {} GiB or {} Gi cells", MAX_TRACE_BYTES >> 30, MAX_TRACE_CELLS >> 30)]
@@ -428,7 +429,8 @@ impl IonTraces {
     }
 
     /// One trace per distinct m/z (the old `getSignal` takes the point of exactly that mass; a
-    /// missing mass reads [`Chromatogram::missing_value`]). Masses outside the nominal mass range are dropped.
+    /// missing mass reads the scan's mean, or 0 once corrected). Masses outside the nominal mass range are
+    /// dropped.
     pub fn exact(c: &Chromatogram) -> Result<Self, TooLarge> {
         Self::build_as(c, true, None)
     }
@@ -498,13 +500,13 @@ impl IonTraces {
     }
 
     /// Whether the traces keep exact masses; only then does [`Self::reorder`] change the peaks.
-    pub fn is_exact(&self) -> bool {
+    pub(crate) fn is_exact(&self) -> bool {
         self.exact
     }
 
     /// The second step of [`Self::detect_all_peaks`]: [`reorder_peaks`] on exact traces, nothing on
     /// nominal ones.
-    pub fn reorder(&self, peaks: &mut [Peak], settings: &PeakSettings) {
+    pub(crate) fn reorder(&self, peaks: &mut [Peak], settings: &PeakSettings) {
         if self.exact {
             reorder_peaks(peaks, self, 10.0, 0.05, settings.number_bins);
         }
@@ -518,13 +520,13 @@ impl IonTraces {
         self.masses.is_empty()
     }
 
-    pub fn scan_count(&self) -> usize {
+    pub(crate) fn scan_count(&self) -> usize {
         self.scans
     }
 
     /// Intensity of one mass (row) in the scans `range`, read into `buf` where the store needs it
     /// (one buffer per worker).
-    pub fn trace<'a>(
+    pub(crate) fn trace<'a>(
         &'a self,
         row: usize,
         range: std::ops::Range<usize>,
@@ -692,7 +694,7 @@ fn trace_baseline(smooth: &[f32], slope: &[f32], len: usize, s: &PeakSettings) -
 }
 
 /// Old `DefaultPeakDetector::detectPeaks` (§3.1) on one trace; appends to `out`.
-pub fn detect_peaks(
+pub(crate) fn detect_peaks(
     v: &[f32],
     s: &PeakSettings,
     smooth: &mut Vec<f32>,
@@ -1036,7 +1038,7 @@ fn hold_edges<T: Copy + Default>(f: &mut [T], d: usize) {
 /// second derivative of a Gaussian, sigma = `density / 4`, cut at ±`density`, zeros outside the trace,
 /// then the `density` values at each end held at the nearest inner value.
 /// It responds most to Gaussian peaks with sigma ≈ `density / 4` scans.
-pub fn matched_filter<T: Copy + Into<f64>>(v: &[T], density: usize) -> Vec<f64> {
+pub(crate) fn matched_filter<T: Copy + Into<f64>>(v: &[T], density: usize) -> Vec<f64> {
     let kernel = matched_kernel(density);
     let mut f: Vec<f64> = (0..v.len()).map(|i| correlate(v, &kernel, i)).collect();
     hold_edges(&mut f, kernel.len() / 2);
@@ -1048,7 +1050,12 @@ pub fn matched_filter<T: Copy + Into<f64>>(v: &[T], density: usize) -> Vec<f64> 
 /// above `threshold`, more than 2 scans long. As in the old code, the peak metrics use the filtered
 /// values with noise factor 0.5, there is no baseline check, and `signal_to_noise` keeps the old
 /// default -1.
-pub fn detect_peaks_matched(v: &[f32], density: usize, threshold: i32, bins: u32) -> Vec<Peak> {
+pub(crate) fn detect_peaks_matched(
+    v: &[f32],
+    density: usize,
+    threshold: i32,
+    bins: u32,
+) -> Vec<Peak> {
     let (mut f, mut peaks) = (vec![0.0; v.len()], Vec::new());
     matched_peaks(
         v,

@@ -1,7 +1,7 @@
 //! FastFlight import against a synthetic run. No real FastFlight files are available, so the run is
 //! built from the reverse-engineered layout; `matches_old_importer` checks that layout against the
 //! old program's own importer (docs/reverse-engineering/tools/fastflight/make-cache.sh):
-//!   MD_FF_SYNTH=DIR cargo test -p md-core --test fastflight write_synthetic
+//!   MD_FF_SYNTH=DIR cargo test -p md-core --test fastflight -- --ignored write_synthetic
 //!   docs/reverse-engineering/tools/fastflight/make-cache.sh DIR
 //!   MD_FF_OLD=DIR cargo test -p md-core --test fastflight matches_old_importer
 
@@ -264,11 +264,10 @@ fn read_run_finds_the_calibration_next_to_the_run() {
 
 /// Writes the synthetic run for the old importer (see the top of this file).
 #[test]
+#[ignore = "generator for the old importer, writes to MD_FF_SYNTH"]
 fn write_synthetic() {
-    match std::env::var_os("MD_FF_SYNTH") {
-        Some(dir) => write_run(Path::new(&dir)),
-        None => eprintln!("skipped: MD_FF_SYNTH not set"),
-    }
+    let dir = std::env::var_os("MD_FF_SYNTH").expect("MD_FF_SYNTH");
+    write_run(Path::new(&dir));
 }
 
 /// The old importer's cache of the same run (`DIR/old/synthetic.bin`) holds the same points. Run with

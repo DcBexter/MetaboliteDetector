@@ -3,21 +3,25 @@
 //! Default: 60 min at 20 scans/s with 500 ions per scan (36 000 scans, 18 M points, 300 000 peaks,
 //! 12 000 substances).
 
-use std::path::PathBuf;
+use std::hint::black_box;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use md_core::andi;
 use md_core::batch::{
-    Found, IonPeak, RunResult, ScanSettings, Study, Unknown, add_unknowns, run_study,
+    self, Found, IonPeak, RunResult, ScanSettings, Study, StudyResult, TableSettings, Unknown,
+    add_unknowns, hit_index, run_study,
 };
 use md_core::deconv::{DeconvSettings, deconvolute};
 use md_core::isotope::IsotopeTable;
 use md_core::job::{Cancel, Progress};
 use md_core::library::{LibraryCompound, parse_msl};
-use md_core::mid::{Method, determine, frag_export};
+use md_core::mid::{Correction, Method, determine, frag_export};
+use md_core::normalize::{Normalization, apply};
 use md_core::peaks::{Detector, IonTraces, PeakSettings, reorder_peaks};
 use md_core::search::{PreparedLibrary, SearchSettings, map_compounds_to_library};
 use md_core::{Chromatogram, decimate};
+use netcdf3::{DataSet, FileWriter, Version};
 
 fn main() {
     let mut args = std::env::args()
@@ -62,7 +66,7 @@ fn main() {
     let mut repeats: Vec<_> = (0..15)
         .map(|_| {
             let t = Instant::now();
-            std::hint::black_box(c.sic(73.0, 0.5, &Cancel::default()));
+            black_box(c.sic(73.0, 0.5, &Cancel::default()));
             t.elapsed()
         })
         .collect();
@@ -83,7 +87,7 @@ fn main() {
     let t = Instant::now();
     for _ in 0..15 {
         for ys in [&tic, &sic] {
-            std::hint::black_box(decimate(
+            black_box(decimate(
                 &c.scan_times_s,
                 ys,
                 f64::NEG_INFINITY,
@@ -194,7 +198,7 @@ fn main() {
         println!(
             "library search, {} components x {} entries, cutoff {cutoff} ({} hits, {} assigned): {:?}",
             comps.len(),
-            prepared.len(),
+            lib.len(),
             id.hits.iter().map(Vec::len).sum::<usize>(),
             id.assigned.iter().flatten().count(),
             t.elapsed()
@@ -212,6 +216,16 @@ fn main() {
     for r in &runs[1..] {
         std::fs::copy(&runs[0], r).expect("copy run");
     }
+    let t = Instant::now();
+    std::hint::black_box(andi::read(&runs[0]).expect("read run"));
+    println!("read .cdf, one block per variable: {:?}", t.elapsed());
+    let records = dir.join("records.cdf");
+    write_records(&records, &c);
+    let t = Instant::now();
+    std::hint::black_box(andi::read(&records).expect("read records"));
+    println!("read .cdf, points as records: {:?}", t.elapsed());
+    std::fs::remove_file(&records).expect("remove records");
+
     let study_row = |label: &str, runs: &[PathBuf], scan: &ScanSettings| {
         let study = Study {
             runs,
@@ -278,7 +292,12 @@ fn main() {
         .collect();
     let table = IsotopeTable::standard();
     let t = Instant::now();
-    let m = determine(&mid_runs, &mids_lib, &[], &[], Method::Formula, "C", &table);
+    let by = Correction {
+        method: Method::Formula,
+        tracer: "C",
+        table: &table,
+    };
+    let m = determine(&mid_runs, &[], &mids_lib, &by, &Cancel::default()).unwrap();
     println!(
         "MID by sum formula, {} substances x {} runs ({} errors): {:?}",
         m.compounds.len(),
@@ -294,8 +313,74 @@ fn main() {
         e.csv.len() / 1024,
         t.elapsed()
     );
+    // The batch window builds these on the UI thread, the last one for every removed substance.
+    let study = StudyResult {
+        runs: mid_runs,
+        ..Default::default()
+    };
+    let median = |f: &dyn Fn()| {
+        let mut v = [(); 15].map(|_| {
+            let t = Instant::now();
+            f();
+            t.elapsed()
+        });
+        v.sort();
+        v[7]
+    };
+    let s = TableSettings::default();
+    let result = batch::table(&study, &mids_lib, &s, None).unwrap();
+    println!(
+        "result table, {} substances x {} runs, median of 15: {:?}, hit index {:?}, z-scores {:?}",
+        result.rows.len(),
+        result.runs.len(),
+        median(&|| _ = black_box(batch::table(&study, &mids_lib, &s, None))),
+        median(&|| _ = black_box(hit_index(&study.runs))),
+        median(&|| _ = black_box(apply(&result, &Normalization::None, true).without_rows(&[3]))),
+    );
     pool_unknowns();
     exact_mass_run(scans, ions);
+}
+
+/// A run as the vendors export it: every point is a record of a short mass (in 0.05 steps) and an int
+/// intensity. `netcdf3` writes the header and the first record, the rest is appended here.
+fn write_records(path: &Path, c: &Chromatogram) {
+    let scans = c.scan_count();
+    let i32s = |v: &mut dyn Iterator<Item = usize>| v.map(|x| x as i32).collect::<Vec<_>>();
+    let mut ds = DataSet::new();
+    ds.add_fixed_dim("scan_number", scans).unwrap();
+    ds.set_unlimited_dim("point_number", 1).unwrap();
+    ds.add_var_f64("scan_acquisition_time", &["scan_number"])
+        .unwrap();
+    ds.add_var_i32("scan_index", &["scan_number"]).unwrap();
+    ds.add_var_i32("point_count", &["scan_number"]).unwrap();
+    ds.add_var_i16("mass_values", &["point_number"]).unwrap();
+    ds.add_var_attr_f64("mass_values", "scale_factor", vec![0.05])
+        .unwrap();
+    ds.add_var_i32("intensity_values", &["point_number"])
+        .unwrap();
+    let mut w = FileWriter::create_new(path).expect("create records");
+    w.set_def(&ds, Version::Classic, 0).unwrap();
+    w.write_var_f64("scan_acquisition_time", &c.scan_times_s)
+        .unwrap();
+    w.write_var_i32("scan_index", &i32s(&mut c.offsets[..scans].iter().copied()))
+        .unwrap();
+    w.write_var_i32(
+        "point_count",
+        &i32s(&mut c.offsets.windows(2).map(|w| w[1] - w[0])),
+    )
+    .unwrap();
+    w.write_var_i16("mass_values", &[0]).unwrap();
+    w.write_var_i32("intensity_values", &[0]).unwrap();
+    w.close().unwrap();
+    let mut bytes = std::fs::read(path).expect("read header");
+    bytes[4..8].copy_from_slice(&(c.mz.len() as u32).to_be_bytes());
+    bytes.truncate(bytes.len() - 8); // 2 bytes mass, 2 bytes padding, 4 bytes intensity
+    for (mz, v) in c.mz.iter().zip(&c.intensity) {
+        bytes.extend(((mz * 20.0).round() as i16).to_be_bytes());
+        bytes.extend([0; 2]);
+        bytes.extend((*v as i32).to_be_bytes());
+    }
+    std::fs::write(path, bytes).expect("write records");
 }
 
 /// Untargeted pooling (`add_unknowns`) with many unknown components: 20 runs share a pool of

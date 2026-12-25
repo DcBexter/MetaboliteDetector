@@ -43,7 +43,7 @@ impl Default for DeconvSettings {
 
 impl DeconvSettings {
     /// The width in scans for a run: the set one, else [`auto_width`].
-    pub fn width_scans(&self, scan_times_s: &[f64]) -> f64 {
+    pub(crate) fn width_scans(&self, scan_times_s: &[f64]) -> f64 {
         self.width.unwrap_or_else(|| auto_width(scan_times_s))
     }
 }
@@ -127,6 +127,9 @@ pub fn component_regions(
     scan_times_s: &[f64],
     s: &DeconvSettings,
 ) -> Vec<Vec<usize>> {
+    if peaks.is_empty() {
+        return Vec::new(); // else about 240 bytes per scan for nothing, also for a file of empty scans
+    }
     let nb = s.number_bins.max(1) as usize;
     let len = nb * (traces.scan_count() + 1) + 1;
     // §4.4: apex intensities summed per sub-scan bin, with the peaks of each bin (counting sort keeps
@@ -138,14 +141,15 @@ pub fn component_regions(
             (b < len).then_some(b)
         })
         .collect();
-    let mut start = vec![0usize; len + 1];
-    bin_of.iter().flatten().for_each(|b| start[b + 1] += 1);
-    (0..len).for_each(|b| start[b + 1] += start[b]);
-    let (mut fill, mut members, mut sum) = (start.clone(), vec![0; start[len]], vec![0.0f64; len]);
+    // Bin `b` has the members `start[b]..start[b + 1]`; until all are in, `start[b + 1]` is where the next goes.
+    let mut start = vec![0usize; len + 2];
+    bin_of.iter().flatten().for_each(|b| start[b + 2] += 1);
+    (0..=len).for_each(|b| start[b + 1] += start[b]);
+    let (mut members, mut sum) = (vec![0; start[len + 1]], vec![0.0f64; len]);
     for (k, b) in bin_of.iter().enumerate() {
         if let Some(b) = *b {
-            members[fill[b]] = k;
-            fill[b] += 1;
+            members[start[b + 1]] = k;
+            start[b + 1] += 1;
             let p = &peaks[k];
             sum[b] += traces.value(p.row as usize, p.apex_scan as usize) as f64;
         }

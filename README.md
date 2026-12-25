@@ -44,7 +44,7 @@ No data of your own yet? The manual shows how to get [15 example runs](https://g
 
 ## A closer look
 
-<p align="center"><img src="https://raw.githubusercontent.com/DcBexter/MetaboliteDetector/main/docs/images/main-window.png" alt="Main window: five runs overlaid, the peaks named Valine, Glycerol and Leucine, and the details of Leucine beside them" width="800"><br>
+<p align="center"><img src="https://raw.githubusercontent.com/DcBexter/MetaboliteDetector/main/docs/images/main-window.png" alt="Main window: five runs overlaid, peaks named Pyruvic acid, Valine and Leucine, and the details of Leucine beside them" width="800"><br>
 <b>Names on the peaks</b><br>
 Overlay your runs and see at once which substances are in them.</p>
 

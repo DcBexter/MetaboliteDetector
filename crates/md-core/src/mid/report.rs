@@ -78,7 +78,7 @@ impl MidReport {
     }
 
     /// The MIDs with the fits back in their first run order, the order the statistics sum in.
-    pub fn mids_in_run_order(&self) -> Mids {
+    pub(crate) fn mids_in_run_order(&self) -> Mids {
         let mut m = self.mids.clone();
         for f in m.compounds.iter_mut().flat_map(|c| &mut c.fragments) {
             let mut fits = vec![None; f.fits.len()];
@@ -155,6 +155,20 @@ mod tests {
         };
         r.refresh();
         r
+    }
+
+    /// The texts have as many lines and tabs as with plain names (a tab would shift the columns).
+    #[test]
+    fn tabs_and_line_breaks_in_names_become_spaces() {
+        for method in [Method::Library, Method::Uncorrected] {
+            let plain = report(method, &["a b", "c"]);
+            let mut odd = report(method, &["a\tb", "c"]);
+            odd.lib[0].name = "Ala\r\nnine".into();
+            odd.refresh();
+            let same = |text: &str| text.replace("Alanine", "Ala  nine");
+            assert_eq!(odd.text, same(&plain.text));
+            assert_eq!(odd.stats_text, plain.stats_text.as_deref().map(same));
+        }
     }
 
     /// The statistics as bit patterns, so a change in the last bit shows.

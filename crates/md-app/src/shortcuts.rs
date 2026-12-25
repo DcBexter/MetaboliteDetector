@@ -79,7 +79,7 @@ impl App {
     /// ↑/↓ with the component list hidden: previous or next component by apex. With the
     /// list shown it steps in the order of the list (filter, sort) itself.
     fn step_component(&mut self, ctx: &egui::Context) {
-        if self.panels.components || ctx.text_edit_focused() {
+        if self.panels.components || crate::layout::arrows_taken(ctx) {
             return;
         }
         let Some(run) = self.runs.get_mut(self.active) else {

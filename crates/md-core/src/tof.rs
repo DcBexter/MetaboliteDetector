@@ -72,7 +72,7 @@ impl TofCalibration {
 
     /// Text of a `.mzcalib` file as `TOFCalibrationWindow::on_act_save_triggered` writes it:
     /// 18 significant digits, then the calibration pairs (TOF bin, m/z).
-    pub fn to_text(&self, pairs: &[(f32, f64)]) -> String {
+    pub(crate) fn to_text(&self, pairs: &[(f32, f64)]) -> String {
         let mut s = format!(
             "Polynomial order:\t{}\n",
             self.coefficients.len() as i64 - 1
@@ -106,7 +106,8 @@ impl TofCalibration {
 
     pub fn write(&self, path: impl AsRef<Path>, pairs: &[(f32, f64)]) -> Result<(), TofError> {
         let path = path.as_ref();
-        std::fs::write(path, self.to_text(pairs)).map_err(|e| TofError::Io(path.to_path_buf(), e))
+        crate::atomic::write(path, self.to_text(pairs))
+            .map_err(|e| TofError::Io(path.to_path_buf(), e))
     }
 
     /// Least-squares polynomial of `degree` through (TOF bin, m/z) pairs, like

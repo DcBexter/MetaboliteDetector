@@ -9,16 +9,17 @@
 //! (#311, marker `auto_width_once`).
 //!
 //! eframe writes `app.ron` itself, not atomically, so [`guard`] runs before it reads the file and
-//! keeps the last good copy as `app.ron.bak` (the only backup, rewritten via temp file + rename).
+//! keeps the last good copy as `app.ron.bak` (the only backup, rewritten with `md_core::atomic`).
 //! A damaged file is replaced by that copy (#286, #288). Two open windows: the last one to save wins
 //! for settings, panels and libraries; the recent files are merged with the file on disk (#287).
 
 use rust_bausteine::look::menu_button;
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use eframe::egui;
+use md_core::atomic;
 use md_core::settings::{MAX_LEN, keys};
 
 use crate::App;
@@ -164,52 +165,6 @@ fn unescape(v: &str) -> String {
     out
 }
 
-const REG_ROOT: &str = r"HKEY_CURRENT_USER\Software\TU-Braunschweig\MetaboliteDetector";
-
-/// `reg query <root> /s` output. Qt writes ints as REG_DWORD, strings with a NUL (the `@Variant`)
-/// as REG_BINARY UTF-16, everything else as REG_SZ, all unescaped.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn reg_entries(text: &str) -> Vec<Entry> {
-    let mut section = String::new();
-    let mut out = Vec::new();
-    for line in text.lines() {
-        if let Some(s) = line.strip_prefix(REG_ROOT) {
-            section = s.trim_start_matches('\\').into();
-            continue;
-        }
-        let Some(rest) = line.strip_prefix("    ") else {
-            continue;
-        };
-        let mut parts = rest.splitn(3, "    ");
-        let (Some(name), Some(kind)) = (parts.next(), parts.next()) else {
-            continue;
-        };
-        let data = parts.next().unwrap_or("");
-        let hex = |d: &str| d.trim_start_matches("0x").to_owned();
-        let value = match kind {
-            "REG_SZ" => data.into(),
-            "REG_DWORD" => u32::from_str_radix(&hex(data), 16).map_or(String::new(), |n| {
-                i32::from_ne_bytes(n.to_ne_bytes()).to_string()
-            }),
-            "REG_QWORD" => u64::from_str_radix(&hex(data), 16).map_or(String::new(), |n| {
-                i64::from_ne_bytes(n.to_ne_bytes()).to_string()
-            }),
-            "REG_BINARY" => {
-                let bytes: Vec<u8> = (0..data.len() / 2)
-                    .filter_map(|i| u8::from_str_radix(data.get(2 * i..2 * i + 2)?, 16).ok())
-                    .collect();
-                let units: Vec<u16> = (bytes.as_chunks::<2>().0.iter())
-                    .map(|b| u16::from_le_bytes(*b))
-                    .collect();
-                String::from_utf16_lossy(&units)
-            }
-            _ => continue,
-        };
-        out.push((section.clone(), name.into(), value));
-    }
-    out
-}
-
 /// The old app's settings and where they came from, if it ever ran here.
 fn old_entries() -> Option<(Msg, Vec<Entry>)> {
     registry().or_else(|| {
@@ -221,22 +176,40 @@ fn old_entries() -> Option<(Msg, Vec<Entry>)> {
 
 #[cfg(windows)]
 fn registry() -> Option<(Msg, Vec<Entry>)> {
-    use std::os::windows::process::CommandExt;
-    // CREATE_NO_WINDOW: no console flashes up next to the app.
-    let out = std::process::Command::new("reg")
-        .args(["query", REG_ROOT, "/s"])
-        .creation_flags(0x0800_0000)
-        .output()
-        .ok()?;
-    // shortcut: reg.exe prints in the OEM code page, so a non-ASCII path arrives garbled and is
-    // skipped at start as missing; read the registry directly if that matters.
-    let text = String::from_utf8_lossy(&out.stdout);
-    (out.status.success()).then(|| {
-        (
-            msg!("the registry ({REG_ROOT})", "der Registry ({REG_ROOT})"),
-            reg_entries(&text),
-        )
-    })
+    const ROOT: &str = r"Software\TU-Braunschweig\MetaboliteDetector";
+    let key = windows_registry::CURRENT_USER.open(ROOT).ok()?;
+    let mut entries = Vec::new();
+    reg_entries(&key, "", &mut entries);
+    let from = msg!(
+        r"the registry (HKEY_CURRENT_USER\{ROOT})",
+        r"der Registry (HKEY_CURRENT_USER\{ROOT})"
+    );
+    Some((from, entries))
+}
+
+/// The values of `key` and the keys below it. Qt writes ints as REG_DWORD, strings with a NUL (the
+/// `@Variant`) as REG_BINARY UTF-16, everything else as REG_SZ, all unescaped.
+#[cfg(windows)]
+fn reg_entries(key: &windows_registry::Key, section: &str, out: &mut Vec<Entry>) {
+    use windows_registry::Type;
+    for (name, v) in key.values().into_iter().flatten() {
+        let value = match v.ty() {
+            Type::String | Type::Bytes => String::from_utf16_lossy(v.as_wide()),
+            Type::U32 => u32::try_from(v).map_or(String::new(), |n| n.cast_signed().to_string()),
+            Type::U64 => u64::try_from(v).map_or(String::new(), |n| n.cast_signed().to_string()),
+            _ => continue,
+        };
+        out.push((section.into(), name, value.trim_end_matches('\0').into()));
+    }
+    for name in key.keys().into_iter().flatten() {
+        if let Ok(sub) = key.open(&name) {
+            reg_entries(
+                &sub,
+                format!(r"{section}\{name}").trim_start_matches('\\'),
+                out,
+            );
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -420,19 +393,6 @@ fn parse(bytes: &[u8]) -> Option<HashMap<String, String>> {
     ron::de::from_str(std::str::from_utf8(bytes).ok()?).ok()
 }
 
-/// Writes a temp file next to `file`, then renames it over: a crash leaves the old file whole. The
-/// temp file is this process's own, so two windows never write into the same one.
-pub fn write_atomic(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
-    let done = std::fs::File::create(&tmp)
-        .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
-        .and_then(|()| std::fs::rename(&tmp, file));
-    if done.is_err() {
-        std::fs::remove_file(&tmp).ok();
-    }
-    done
-}
-
 /// What [`guard`] tells the user.
 type Note = Result<Msg, Msg>;
 
@@ -489,12 +449,12 @@ fn guard_after(file: Option<PathBuf>, pause: impl FnOnce()) -> (Option<PathBuf>,
     if parse(&bytes).is_some() {
         // A failed copy loses nothing: the file itself is fine.
         if std::fs::read(&bak).ok().as_deref() != Some(&bytes[..]) {
-            write_atomic(&bak, &bytes).ok();
+            atomic::write(&bak, &bytes).ok();
         }
         return (Some(file), None);
     }
     let kept = match std::fs::read(&bak).ok().filter(|b| parse(b).is_some()) {
-        Some(good) => write_atomic(&file, &good).map(|()| {
+        Some(good) => atomic::write(&file, &good).map(|()| {
             msg!(
                 "The last good copy is used.",
                 "Die letzte gute Kopie wird verwendet."
@@ -744,20 +704,53 @@ size=@Size(1591 800)
         assert_eq!(app.saved.recent.len(), 1);
     }
 
+    /// Written and read as the old app did, below a key of this test that no restart keeps.
+    #[cfg(windows)]
     #[test]
     fn registry_values_read_like_the_ini() {
-        // LS_RESOLUTION: "@Variant(\0\0\0\x87>\x80\0\0)" (0.25) as UTF-16LE.
-        let reg = format!(
-            "\r\n{REG_ROOT}\\Algorithm\r\n    LS_RI_DIFF    REG_SZ    10\r\n    QUANT_ION_NUMBER    REG_DWORD    0x4\r\n    \
-             LS_RESOLUTION    REG_BINARY    4000560061007200690061006E00740028000000000000008700\
-             3E008000000000002900\r\n    rc_save_file    REG_SZ    \r\n"
-        );
-        let (app, bad) = apply_text(&reg, reg_entries);
+        use windows_registry::{CURRENT_USER, Type};
+        let root = format!(r"Software\md-app-test-{}", std::process::id());
+        let create = |path: &str| {
+            (CURRENT_USER
+                .options()
+                .read()
+                .write()
+                .create()
+                .volatile()
+                .open(path))
+            .unwrap()
+        };
+        let top = create(&root);
+        let algorithm = create(&format!(r"{root}\Algorithm"));
+        algorithm.set_string("LS_RI_DIFF", "10").unwrap();
+        algorithm.set_u32("QUANT_ION_NUMBER", 4).unwrap();
+        algorithm
+            .set_u32("AN_PEAK_THRESHOLD_END", (-5i32).cast_unsigned())
+            .unwrap();
+        // 0.25 as Qt writes a float.
+        let variant = "@Variant(\0\0\0\u{87}>\u{80}\0\0)".encode_utf16();
+        let variant: Vec<u8> = variant.flat_map(u16::to_le_bytes).collect();
+        algorithm
+            .set_bytes("LS_RESOLUTION", Type::Bytes, &variant)
+            .unwrap();
+        algorithm.set_string("rc_save_file", "").unwrap();
+        let run = r"C:\Käse\Öl α.cdf";
+        create(&format!(r"{root}\GUI\Files"))
+            .set_string("rc_open_file", run)
+            .unwrap();
+
+        let mut entries = Vec::new();
+        reg_entries(&top, "", &mut entries);
+        CURRENT_USER.remove_tree(&root).unwrap();
+        assert!(entries.contains(&(r"GUI\Files".into(), "rc_open_file".into(), run.into())));
+        let mut app = App::default();
+        let bad = apply(&mut app, &egui::Context::default(), entries);
         assert!(bad.is_empty(), "{bad:?}");
-        assert_eq!(app.settings.applied().ls_ri_diff, 10.0);
-        assert_eq!(app.settings.applied().quant_ion_number, 4);
-        assert_eq!(app.settings.applied().ls_resolution, 0.25);
+        let s = app.settings.applied();
+        assert_eq!((s.ls_ri_diff, s.quant_ion_number), (10.0, 4));
+        assert_eq!((s.ls_resolution, s.an_peak_threshold_end), (0.25, -5.0));
         assert_eq!(app.saved.extra, [("rc_save_file".into(), String::new())]);
+        assert_eq!(app.saved.recent, [PathBuf::from(run)]);
     }
 
     #[test]

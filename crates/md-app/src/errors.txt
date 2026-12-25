@@ -1,6 +1,14 @@
 # English md-core message <TAB> German. `{}` is a changing part (the same number on both sides).
 # A more specific template comes before a general one that would also match.
 # andi.rs
+the file does not exist	Die Datei gibt es nicht
+this is a folder, not a file	Das ist ein Ordner, keine Datei
+not a NetCDF file	Keine NetCDF-Datei
+NetCDF-4 and CDF-5 files are not supported, export the run as NetCDF-3 (classic)	NetCDF-4- und CDF-5-Dateien werden nicht unterstützt, exportieren Sie den Lauf als NetCDF-3 (classic)
+damaged NetCDF file: {}	Beschädigte NetCDF-Datei: {}
+the file is cut off	Die Datei ist abgeschnitten
+invalid header	Ungültiger Dateikopf
+its variables overlap	Die Variablen der Datei überlappen sich
 cannot read NetCDF file: {}	NetCDF-Datei kann nicht gelesen werden: {}
 cannot write NetCDF file: {}	NetCDF-Datei kann nicht geschrieben werden: {}
 missing ANDI-MS variable `{}`	ANDI-MS-Variable `{}` fehlt
@@ -53,20 +61,22 @@ MSL line {}: {}	MSL-Zeile {}: {}
 library line {}: {}	Bibliothekszeile {}: {}
 library version {}	Bibliotheksversion {}
 libraries larger than {} bytes uncompressed	Bibliotheken über {} Bytes entpackt
+libraries that need more than {} bytes of memory	Bibliotheken, die mehr als {} Bytes Arbeitsspeicher brauchen
 libraries larger than {} bytes	Bibliotheken über {} Bytes
-compound files larger than {} bytes	Substanzdateien über {} Bytes
-compound file version {}	Version {} der Substanzdatei
+substance files larger than {} bytes	Substanzdateien über {} Bytes
+substance file version {}	Version {} der Substanzdatei
 library text format version {}	Version {} des Bibliothekstexts
-version 2 and 3 compounds with peak records (layout unknown)	Substanzen der Version 2 und 3 mit Peak-Einträgen (Aufbau unbekannt)
+version 2 and 3 substances with peak records (layout unknown)	Substanzen der Version 2 und 3 mit Peak-Einträgen (Aufbau unbekannt)
 no NIST record with a peak above m/z 69	Kein NIST-Eintrag mit einem Peak über m/z 69
-{} bytes after the last compound	{} Bytes nach der letzten Substanz
+{} bytes after the last substance	{} Bytes nach der letzten Substanz
 spectrum check value mismatch	Prüfwert des Spektrums stimmt nicht
 spectrum has different numbers of masses and values	Das Spektrum hat verschieden viele Massen und Werte
-compound check value mismatch	Prüfwert der Substanz stimmt nicht
+substance check value mismatch	Prüfwert der Substanz stimmt nicht
 model peak check value mismatch	Prüfwert des Modellpeaks stimmt nicht
 truncated, {} more bytes expected	Abgeschnitten, es fehlen {} Bytes
 count {} exceeds the remaining data	Die Anzahl {} übersteigt die restlichen Daten
 {}: component at scan {} ({} ms) is not from this run	{}: Die Komponente bei Scan {} ({} ms) gehört nicht zu diesem Lauf
+{}: mass {} is not plausible	{}: Die Masse {} ist nicht plausibel
 {}: scan number {} is not plausible	{}: Die Scannummer {} ist nicht plausibel
 {}: component at scan {} does not fit a run of {} scans	{}: Die Komponente bei Scan {} passt nicht zu einem Lauf mit {} Scans
 # library.rs: MSL
@@ -89,11 +99,11 @@ invalid number	Ungültige Zahl
 invalid peak count	Ungültige Peakanzahl
 invalid ion	Ungültiges Ion
 # library.rs: .mdlib
-compound without `name`	Substanz ohne `name`
+substance without `name`	Substanz ohne `name`
 expected `compound`	`compound` erwartet
 `compound` before `end`	`compound` vor `end`
 `{}` given twice	`{}` doppelt angegeben
-compound without `end`	Substanz ohne `end`
+substance without `end`	Substanz ohne `end`
 invalid number `{}`	Ungültige Zahl `{}`
 expected `m/z:value`, got `{}`	`m/z:Wert` erwartet, gefunden `{}`
 expected `KEY<tab>value`	`SCHLÜSSEL<Tab>Wert` erwartet
@@ -109,7 +119,7 @@ unknown escape `\{}`	Unbekannte Escape-Folge `\{}`
 # library_add.rs
 the library has no entry {}	Die Bibliothek hat keinen Eintrag {}
 the library already has an entry named {}	Die Bibliothek hat schon einen Eintrag namens {}
-the compound needs a name	Die Substanz braucht einen Namen
+the substance needs a name	Die Substanz braucht einen Namen
 # ri.rs
 calibration file line {}: {}	Kalibrierdatei, Zeile {}: {}
 invalid calibration: {}	Ungültige Kalibrierung: {}
@@ -139,6 +149,9 @@ not a readable gzip file: {}	Keine lesbare gzip-Datei: {}
 settings file too short ({} bytes)	Einstellungsdatei zu kurz ({} Bytes)
 settings file has {} bytes, not 191 + 8 x {}	Die Einstellungsdatei hat {} Bytes statt 191 + 8 x {}
 settings file checksum does not match	Die Prüfsumme der Einstellungsdatei stimmt nicht
+# batch/export.rs, batch/detail.rs
+the old file does not match and cannot be removed: {}	Die alte Datei passt nicht dazu und kann nicht gelöscht werden: {}
+one scanned run per column needed	Je Spalte wird ein gescannter Lauf benötigt
 # batch/samples.rs
 the table is empty	Die Tabelle ist leer
 no column {}; the table has {}	Keine Spalte {}; die Tabelle hat {}
@@ -156,7 +169,7 @@ no tracer	Kein Tracer
 no sum formula	Keine Summenformel
 {} ({}-{}): {}	{} ({}-{}): {}
 Error: Can not parse "{}". SYNTAX(e.g): (174/8)(261/5)	Fehler: "{}" ist nicht lesbar. Syntax, zum Beispiel: (174/8)(261/5)
-Warning: No fragment (FRAG) defined for compound {}	Warnung: Für die Substanz {} ist kein Fragment (FRAG) definiert
+Warning: No fragment (FRAG) defined for substance {}	Warnung: Für die Substanz {} ist kein Fragment (FRAG) definiert
 # stats.rs
 PCA needs at least two runs	Die PCA braucht mindestens zwei Läufe
 PCA needs at least one substance with a value in every run and some spread	Die PCA braucht mindestens eine Substanz mit einem Wert in jedem Lauf und etwas Streuung

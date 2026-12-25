@@ -22,7 +22,7 @@ use crate::lang::{Msg, msg, t, tf};
 /// (`md_core::results::write_csv`).
 fn title(c: Col) -> &'static str {
     match c {
-        Col::Name => t("Compound name", "Substanzname"),
+        Col::Name => t("Substance name", "Substanzname"),
         Col::Rt => "RT (min)",
         Col::Ri => "RI",
         Col::Area => t("Peak area", "Peakfläche"),
@@ -35,13 +35,14 @@ fn title(c: Col) -> &'static str {
     }
 }
 
-fn column(c: Col) -> Column {
+fn column(c: Col, room: f32) -> Column {
     match c {
         // The name takes the room the fixed columns leave; a longer one is cut (the row's
         // tooltip has it whole) so the scores stay in view. Not resizable: egui keeps a resizable
         // column's first width, so it would stop following the panel.
+        // At least 150 px, less only where the retention time would leave the view.
         Col::Name => Column::remainder()
-            .at_least(106.0)
+            .at_least((room - 90.0).clamp(106.0, 150.0))
             .clip(true)
             .resizable(false),
         // Each with room for the sort arrow (a column never shrinks again); right-aligned cells
@@ -180,14 +181,14 @@ impl Results {
                 "Keine Komponente passt. Die Suche leeren, um alle zu sehen.",
             ));
         }
-        // ↑/↓ step through the list as it is shown, unless a text field takes the keys.
+        // ↑/↓ step through the list as it is shown, unless a focused control takes the keys.
         let step = ui.input(|i| {
             i32::from(i.key_pressed(egui::Key::ArrowDown))
                 - i32::from(i.key_pressed(egui::Key::ArrowUp))
         });
         let at =
             (run.component).and_then(|k| shown.iter().position(|i| rows[*i].res.component == k));
-        let to = (step != 0 && !ui.ctx().text_edit_focused())
+        let to = (step != 0 && !crate::layout::arrows_taken(ui.ctx()))
             .then(|| stepped(shown.len(), at, step))
             .flatten();
         let clicked = table(ui, &mut self.sort, &rows, &shown, run, lib.as_deref(), to)
@@ -411,18 +412,21 @@ fn table(
     // Scrolls sideways when the panel is narrower than the columns, as the batch table does.
     egui::ScrollArea::horizontal().show(ui, |ui| {
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+        let room = ui.available_width();
         let mut t = TableBuilder::new(ui)
             .id_salt("results table")
             .striped(true)
             .cell_margin(crate::style::TABLE_CELL_MARGIN)
             .edge_margin(false)
             .sense(egui::Sense::click())
+            // The default of 200 px would push the panel over the status bar in a low window.
+            .min_scrolled_height(60.0)
             .resizable(true);
         if let Some(row) = scroll {
             t = t.scroll_to_row(row, None);
         }
         for c in cols {
-            t = t.column(column(*c));
+            t = t.column(column(*c, room));
         }
         t.header(20.0, |mut h| {
             for c in cols {
@@ -439,8 +443,10 @@ fn table(
                     row.col(|ui| {
                         ui.with_layout(align(*c), |ui| {
                             let text = cell(r, *c);
-                            // An unmatched component reads as a placeholder.
-                            match r.res.compound.is_none() && *c == Col::Name {
+                            // An unmatched component reads as a placeholder; on the selection the grey
+                            // would be hard to read.
+                            let selected = run.component == Some(r.res.component);
+                            match r.res.compound.is_none() && *c == Col::Name && !selected {
                                 true => ui.weak(text),
                                 false => ui.label(text),
                             };
@@ -583,10 +589,7 @@ fn export(run: &str, rows: &[ResultRow]) -> Msg {
     else {
         return Msg::default();
     };
-    match std::fs::File::create(&p)
-        .map(std::io::BufWriter::new)
-        .and_then(|f| write_csv(f, rows))
-    {
+    match md_core::atomic::write_with(&p, |w| write_csv(w, rows)) {
         Ok(()) => {
             let p = p.display();
             msg!("Saved {p}", "{p} gespeichert")

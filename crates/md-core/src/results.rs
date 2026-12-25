@@ -4,7 +4,7 @@
 
 use std::io::{self, Write};
 
-use crate::csv::quote;
+use crate::csv::text_cell;
 use crate::deconv::Component;
 use crate::library::LibraryCompound;
 use crate::search::Identification;
@@ -86,7 +86,7 @@ pub fn sort_by_apex(rows: &mut [ResultRow], comps: &[Component]) {
 /// Old `getIntegral`: the sum over the quant ions of the largest peak of that ion (a duplicate peak
 /// counts once, §4.5). Without quant ions the old code asks the component for three ions; here these are
 /// the three largest peaks (Inferred).
-pub fn area(c: &Component, ions: &[f32], peak_masses: &[u32]) -> f64 {
+pub(crate) fn area(c: &Component, ions: &[f32], peak_masses: &[u32]) -> f64 {
     let mut by_mass: Vec<(u32, f64)> = c
         .peaks
         .iter()
@@ -120,7 +120,7 @@ pub fn write_csv(mut w: impl Write, rows: &[ResultRow]) -> io::Result<()> {
         writeln!(
             w,
             "{},{},{},{},{},{},{},{}",
-            quote(&r.name),
+            text_cell(&r.name),
             r.rt_s / 60.0,
             num(r.ri),
             num(r.area),
@@ -217,7 +217,12 @@ pub fn order(
     sort: Option<(Col, bool)>,
 ) -> Vec<usize> {
     let want = filter.to_lowercase();
-    let names: Vec<String> = rows.iter().map(|r| shown(&r.res).to_lowercase()).collect();
+    // The list asks every frame, so the names are made only for a filter or the sort by name.
+    let named = !want.is_empty() || matches!(sort, Some((Col::Name, _)));
+    let names: Vec<String> = match named {
+        true => rows.iter().map(|r| shown(&r.res).to_lowercase()).collect(),
+        false => vec![String::new(); rows.len()],
+    };
     let mut order: Vec<usize> = (0..rows.len())
         .filter(|i| want.is_empty() || names[*i].contains(&want))
         .collect();
@@ -420,6 +425,15 @@ mod tests {
             Some("\"Alanine, 2TMS\",1,1500,15,0.9,0.8,,73 116")
         );
         assert_eq!(lines.next(), Some("No match: 2,2,1600,,,,,"));
+
+        // A name a spreadsheet would run as a formula is guarded; a negative number stays a number.
+        let mut rows = rows;
+        rows[0].name = "=HYPERLINK(1)".into();
+        rows[0].ri = Some(-1.5);
+        let mut out = Vec::new();
+        write_csv(&mut out, &rows).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("\n'=HYPERLINK(1),1,-1.5,15,"), "{text}");
     }
 
     #[test]

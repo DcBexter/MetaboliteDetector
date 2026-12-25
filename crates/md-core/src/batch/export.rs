@@ -1,7 +1,6 @@
 //! The files of a batch export next to the results CSV, built in memory: the results table, the
-//! replicate groups, the group statistics, the settings and the quant ion integrals. The caller
-//! writes them, converts the German spreadsheet variant and removes the stale ones; no file is
-//! touched here.
+//! replicate groups, the group statistics, the settings and the quant ion integrals. [`save_set`]
+//! then writes them and removes the stale ones.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -55,6 +54,17 @@ fn bytes(write: impl FnOnce(&mut Vec<u8>) -> io::Result<()>) -> io::Result<Vec<u
     Ok(out)
 }
 
+/// Every file an export to the results CSV `csv` may write or remove.
+pub fn export_paths(csv: &Path) -> [PathBuf; 5] {
+    [
+        csv.to_path_buf(),
+        groups_path(csv),
+        group_stats_path(csv),
+        settings_path(csv),
+        ions_path(csv),
+    ]
+}
+
 /// The export of `t` next to the results CSV `csv`, in the order the files are written.
 pub fn export_set(t: &Table, csv: &Path, o: &ExportOptions) -> Vec<ExportEntry> {
     let file = |part, path: PathBuf, contents, text_cols| {
@@ -106,6 +116,54 @@ pub fn export_set(t: &Table, csv: &Path, o: &ExportOptions) -> Vec<ExportEntry> 
         None => ExportEntry::Stale(ExportPart::Ions, ions_path(csv)),
     });
     out
+}
+
+/// What [`save_set`] did.
+#[derive(Debug, Default)]
+pub struct Saved {
+    pub written: Vec<PathBuf>,
+    /// The files beside the results that are missing or, as the text then says, still the old ones.
+    pub failed: Vec<(ExportPart, PathBuf, String)>,
+}
+
+/// Writes the files of `set`, with `excel_de` in the German spreadsheet variant, and removes the stale
+/// ones. The results come first: if they cannot be written it is an error and every file is as it was.
+/// Any other file that fails is listed, and its old version removed (a script would read its numbers).
+pub fn save_set(set: Vec<ExportEntry>, excel_de: bool) -> io::Result<Saved> {
+    let mut saved = Saved::default();
+    for entry in set {
+        let (part, path, error) = match entry {
+            ExportEntry::Stale(part, path) => (part, path, None),
+            ExportEntry::File(f) => {
+                let written = f.contents.and_then(|bytes| match excel_de {
+                    true => {
+                        let text = String::from_utf8(bytes).map_err(io::Error::other)?;
+                        crate::atomic::write(&f.path, crate::csv::to_excel_de(&text, f.text_cols))
+                    }
+                    false => crate::atomic::write(&f.path, bytes),
+                });
+                match written {
+                    Ok(()) => {
+                        saved.written.push(f.path);
+                        continue;
+                    }
+                    Err(e) if f.part == ExportPart::Results => return Err(e),
+                    Err(e) => (f.part, f.path, Some(e)),
+                }
+            }
+        };
+        let removed = match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+        let what = match (error, removed) {
+            (None, Ok(())) => continue,
+            (Some(e), Ok(())) => e.to_string(),
+            (_, Err(e)) => format!("the old file does not match and cannot be removed: {e}"),
+        };
+        saved.failed.push((part, path, what));
+    }
+    Ok(saved)
 }
 
 #[cfg(test)]
@@ -171,6 +229,11 @@ mod tests {
         t.write_csv(&mut direct).unwrap();
         assert_eq!(results.contents.as_ref().unwrap(), &direct);
         assert_eq!(results.text_cols, 1);
+        let paths = set.iter().map(|e| match e {
+            ExportEntry::File(f) => &f.path,
+            ExportEntry::Stale(_, p) => p,
+        });
+        assert!(paths.eq(&export_paths(Path::new("out.csv"))));
     }
 
     #[test]
@@ -186,6 +249,55 @@ mod tests {
         assert_eq!(names[1], (ExportPart::Groups, None));
         assert_eq!(names[2], (ExportPart::GroupStats, None));
         assert!(matches!(&set[1], ExportEntry::Stale(_, p) if p.ends_with("out.groups.csv")));
+    }
+
+    #[test]
+    fn saving_replaces_or_removes_every_file_and_names_what_is_left() {
+        let dir = std::env::temp_dir().join(format!("md-save-set-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let csv = dir.join("out.csv");
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
+        let (quant, settings) = (QuantSettings::default(), TableSettings::default());
+        let o = options(&quant, &settings);
+
+        let saved = save_set(export_set(&table(&["x", "y"]), &csv, &o), false).unwrap();
+        assert_eq!((saved.written.len(), saved.failed.len()), (4, 0));
+        assert_eq!(read("out.groups.csv").unwrap().lines().count(), 3);
+        // Without groups their files go; nothing to remove is not an error.
+        for _ in 0..2 {
+            let saved = save_set(export_set(&table(&["", ""]), &csv, &o), true).unwrap();
+            assert_eq!((saved.written.len(), saved.failed.len()), (2, 0));
+            assert!(read("out.groups.csv").is_none() && read("out.groupstats.csv").is_none());
+        }
+        assert!(read("out.csv").unwrap().contains("Substance;RT_s;"));
+
+        // A file whose contents fail does not keep the old numbers.
+        std::fs::write(dir.join("out.ions.csv"), "old").unwrap();
+        let none: Vec<&RunResult> = Vec::new();
+        let ions = Some(&none[..]);
+        let set = export_set(&table(&[""]), &csv, &ExportOptions { ions, ..o });
+        let saved = save_set(set, false).unwrap();
+        assert_eq!(saved.failed[0].0, ExportPart::Ions);
+        assert!(saved.failed[0].2.contains("one scanned run per column"));
+        assert!(read("out.ions.csv").is_none());
+
+        // An old file that cannot go (here a folder of that name) is named, needed or not.
+        std::fs::create_dir_all(dir.join("out.groups.csv/x")).unwrap();
+        for groups in [["", ""], ["x", "y"]] {
+            let o = options(&quant, &settings);
+            let saved = save_set(export_set(&table(&groups), &csv, &o), false).unwrap();
+            assert_eq!(saved.failed[0].1, dir.join("out.groups.csv"));
+            assert!(saved.failed[0].2.contains("cannot be removed"), "{saved:?}");
+        }
+
+        // Without the results nothing else is touched.
+        let kept = read("out.settings.csv");
+        std::fs::remove_file(&csv).unwrap();
+        std::fs::create_dir(&csv).unwrap();
+        assert!(save_set(export_set(&table(&["", ""]), &csv, &o), true).is_err());
+        assert_eq!(read("out.settings.csv"), kept);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

@@ -60,7 +60,7 @@ type Rescued = (usize, Vec<IonPeak>, f64);
 /// `lists[i]` (optional, by run) is run `i`'s [`PeakList`] from pass 1. Returns the number of ions
 /// added and the files that could not be read (their runs stay as they were), or `None` once `cancel` is set.
 /// The quant ions come from `q`, as `table` would choose them with the same settings.
-pub fn rescan_runs(
+pub(crate) fn rescan_runs(
     runs: &mut [RunResult],
     study: &Study,
     extra: &[LibraryCompound],

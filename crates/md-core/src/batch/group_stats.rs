@@ -4,16 +4,17 @@
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use super::{BOM, Table, text_cell};
+use super::{BOM, Table};
+use crate::csv::text_cell;
 use crate::stats::{Summary, anova, group_values, student, summary};
 
 /// Where the group statistics of a results CSV go: `results.csv` → `results.groupstats.csv`.
-pub fn group_stats_path(csv: &Path) -> PathBuf {
+pub(crate) fn group_stats_path(csv: &Path) -> PathBuf {
     csv.with_extension("groupstats.csv")
 }
 
 /// The sorted names of the replicate groups of `t` (a run without a group has the empty name).
-pub fn group_names(t: &Table) -> Vec<&str> {
+pub(crate) fn group_names(t: &Table) -> Vec<&str> {
     let mut g: Vec<&str> = t.groups.iter().map(String::as_str).collect();
     g.sort_unstable();
     g.dedup();
@@ -21,7 +22,7 @@ pub fn group_names(t: &Table) -> Vec<&str> {
 }
 
 /// The name of a group in a heading: a run without a group belongs to the whole batch.
-pub fn group_label(g: &str) -> &str {
+pub(crate) fn group_label(g: &str) -> &str {
     if g.is_empty() { "all runs" } else { g }
 }
 
@@ -39,7 +40,12 @@ pub struct GroupStats {
 
 impl Table {
     /// The statistics of substance `row` in `groups`; `blank` names the group to test against.
-    pub fn group_stats(&self, row: usize, groups: &[&str], blank: Option<&str>) -> GroupStats {
+    pub(crate) fn group_stats(
+        &self,
+        row: usize,
+        groups: &[&str],
+        blank: Option<&str>,
+    ) -> GroupStats {
         let values = |g: &str| group_values(self, row, &[g.to_string()], true);
         let all: Vec<Vec<f64>> = groups.iter().map(|g| values(g)).collect();
         let blanks = blank.map(values);
@@ -60,7 +66,11 @@ impl Table {
     /// `Substance,RT_s,Quant_ions`, then `Mean_<g>`, `Rel_Std_Err_<g>`, `Hits_<g>` and with a blank
     /// group `P_blank_<g>` for every group, last `P_ANOVA`. Values are not rounded; a value that is
     /// not defined is an empty cell (R reads `NA`). A run without a group is the group `all runs`.
-    pub fn write_group_stats_csv(&self, blank: Option<&str>, mut w: impl Write) -> io::Result<()> {
+    pub(crate) fn write_group_stats_csv(
+        &self,
+        blank: Option<&str>,
+        mut w: impl Write,
+    ) -> io::Result<()> {
         let groups = group_names(self);
         let blank = blank.filter(|b| groups.contains(b));
         let mut head = ["Substance", "RT_s", "Quant_ions"]
@@ -101,25 +111,6 @@ impl Table {
             writeln!(w, "{}", cells.join(","))?;
         }
         w.flush()
-    }
-
-    /// Writes the group statistics next to the results CSV `csv` (`group_stats_path`) and returns
-    /// that file; without replicate groups an old file of that name is removed and there is none.
-    pub fn write_group_stats_file(
-        &self,
-        csv: &Path,
-        blank: Option<&str>,
-    ) -> io::Result<Option<PathBuf>> {
-        let path = group_stats_path(csv);
-        if !self.has_groups() {
-            return match std::fs::remove_file(&path) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-                _ => Ok(None),
-            };
-        }
-        let f = io::BufWriter::new(std::fs::File::create(&path)?);
-        self.write_group_stats_csv(blank, f)?;
-        Ok(Some(path))
     }
 }
 
@@ -182,23 +173,5 @@ mod tests {
         let text = String::from_utf8(out).unwrap();
         assert!(!text.contains("P_blank"), "{text}");
         assert!(text.lines().next().unwrap().ends_with(",P_ANOVA"));
-    }
-
-    #[test]
-    fn the_file_is_written_with_groups_only() {
-        let dir = std::env::temp_dir().join(format!("md-core-gstats-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let csv = dir.join("r.csv");
-        let t = table();
-        let p = t.write_group_stats_file(&csv, None).unwrap().unwrap();
-        assert_eq!(p, dir.join("r.groupstats.csv"));
-        let ungrouped = Table {
-            groups: vec![String::new(); 9],
-            ..t
-        };
-        // An old file would be read by a script as the statistics of this table.
-        assert_eq!(ungrouped.write_group_stats_file(&csv, None).unwrap(), None);
-        assert!(!p.exists());
-        std::fs::remove_dir_all(&dir).ok();
     }
 }

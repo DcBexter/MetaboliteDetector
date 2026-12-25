@@ -16,11 +16,15 @@ mod rescan;
 mod samples;
 mod untargeted;
 
-pub use detail::{cell_ions, hit_list, ion_integrals, ions_path, settings_path};
+pub use detail::{cell_ions, hit_list};
+pub(crate) use detail::{ions_path, settings_path};
 pub(crate) use edit::pick;
 pub use edit::{Act, Edits, edited_runs, hit_index};
-pub use export::{ExportEntry, ExportFile, ExportOptions, ExportPart, export_set};
-pub use group_stats::{GroupStats, group_label, group_names, group_stats_path};
+pub use export::{
+    ExportEntry, ExportFile, ExportOptions, ExportPart, Saved, export_paths, export_set, save_set,
+};
+pub use group_stats::GroupStats;
+pub(crate) use group_stats::{group_label, group_names, group_stats_path};
 use rescan::{PeakList, rescan_runs};
 use samples::fs_key;
 pub use samples::{SampleGroups, SampleTable, path_key, run_key};
@@ -32,13 +36,15 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use crate::job::{Cancel, Progress};
 
+use rayon::prelude::*;
 use regex::Regex;
 
 use crate::Chromatogram;
 use crate::analysis::{AnalyzeError, PeakPass, RunAnalysis, analyze_run};
+use crate::csv::text_cell;
 use crate::deconv::Component;
 use crate::library::LibraryCompound;
-use crate::peaks::{IonTraces, Peak};
+use crate::peaks::Peak;
 use crate::ri::RiCalibration;
 use crate::search::{PreparedLibrary, map_compounds_to_library, shift_to_reference};
 use crate::settings::AnalysisSettings;
@@ -72,7 +78,7 @@ pub enum CmpTarget {
 }
 
 impl CmpTarget {
-    pub fn path(&self, run: &Path) -> PathBuf {
+    pub(crate) fn path(&self, run: &Path) -> PathBuf {
         let name = run.with_extension("cmp");
         match self {
             Self::BesideRun => name,
@@ -169,13 +175,8 @@ pub struct Scanned {
     pub calibration: Option<RiCalibration>,
 }
 
-/// The ion peaks of a component, largest integral first (§7.2).
-pub fn ion_peaks(k: &Component, peaks: &[Peak], traces: &IonTraces) -> Vec<IonPeak> {
-    ion_peaks_by(k, peaks, |i| traces.masses[peaks[i].row as usize])
-}
-
-/// [`ion_peaks`] with the ion mass of peak `i` given by `mass_of` (peaks read from a `.cmp` have no
-/// trace row).
+/// The ion peaks of a component, largest integral first (§7.2). `mass_of` gives the ion mass of peak `i`
+/// (peaks read from a `.cmp` have no trace row).
 pub fn ion_peaks_by(k: &Component, peaks: &[Peak], mass_of: impl Fn(usize) -> u32) -> Vec<IonPeak> {
     let mut ions: Vec<IonPeak> = k
         .peaks
@@ -337,10 +338,9 @@ fn read_scan_run(path: &Path, s: &ScanSettings) -> Result<Chromatogram, String> 
     Ok(c)
 }
 
-/// [`scan_and_keep`] without the peak lists.
 /// Pass 1: scans every file with at most `parallel` runs in memory at once; each run is analysed in
-/// parallel (rayon) as well. With `keep`, each deconvoluted run comes with its [`PeakList`]. A `.cmp` file stands for a run already analysed: its saved components are searched
-/// as they are. `done` counts finished files. Once `cancel` is set, no further file starts and
+/// parallel (rayon) as well. With `keep`, each deconvoluted run comes with its [`PeakList`]. A `.cmp`
+/// file stands for a run already analysed: its saved components are searched as they are. `done` counts finished files. Once `cancel` is set, no further file starts and
 /// the result is `None`. Unreadable files are listed as errors and do not stop the batch. With
 /// `s.save_cmp` each deconvoluted run is also saved as `.cmp`; a file that cannot be written, or whose
 /// name another run of the batch also maps to, is an error, and the run's result is kept.
@@ -539,7 +539,7 @@ impl Default for QuantSettings {
 /// Old `autoQuantificationIonAssignment` (§7.2) for ion peaks sorted by integral, largest first.
 /// Returns the ions ascending. Keeps the old fallback quirk: without enough ions passing the filters
 /// it restarts at the largest peak without filters, and an ion already picked still counts.
-pub fn quant_ions(ions: &[IonPeak], q: &QuantSettings) -> Vec<u32> {
+pub(crate) fn quant_ions(ions: &[IonPeak], q: &QuantSettings) -> Vec<u32> {
     let mut chosen: Vec<u32> = Vec::new();
     for p in ions {
         if chosen.len() >= q.ion_number {
@@ -633,19 +633,8 @@ pub struct Row {
 /// UTF-8 byte order mark: Excel needs it to read umlauts in a CSV (R: `fileEncoding = "UTF-8-BOM"`).
 const BOM: &str = "\u{feff}";
 
-/// A text cell: RFC 4180 quoting, and a leading `'` where a spreadsheet would read a formula
-/// (`=`, `+`, `-`, `@`, tab or CR first); `scripts/r/load_results.R` takes that `'` off again.
-fn text_cell(s: &str) -> String {
-    let formula = s.starts_with(['=', '+', '-', '@', '\t', '\r']);
-    crate::csv::quote(&if formula {
-        format!("'{s}")
-    } else {
-        s.to_owned()
-    })
-}
-
 /// Where the replicate groups of a results CSV go: `results.csv` → `results.groups.csv`.
-pub fn groups_path(csv: &Path) -> PathBuf {
+pub(crate) fn groups_path(csv: &Path) -> PathBuf {
     csv.with_extension("groups.csv")
 }
 
@@ -655,17 +644,16 @@ impl Table {
     /// space-separated; a value that was not found is an empty cell, which R reads as `NA`. Names
     /// that a spreadsheet would read as a formula get a leading `'`.
     pub fn write_csv(&self, mut w: impl std::io::Write) -> std::io::Result<()> {
-        use text_cell as field;
         w.write_all(BOM.as_bytes())?;
         let head = ["Substance", "RT_s", "Quant_ions"].map(String::from);
         let head: Vec<String> = head
             .into_iter()
-            .chain(self.runs.iter().map(|r| field(r)))
+            .chain(self.runs.iter().map(|r| text_cell(r)))
             .collect();
         writeln!(w, "{}", head.join(","))?;
         for r in &self.rows {
             let ions: Vec<String> = r.ions.iter().map(u32::to_string).collect();
-            let cells = [field(&r.name), r.rt_s.to_string(), ions.join(" ")]
+            let cells = [text_cell(&r.name), r.rt_s.to_string(), ions.join(" ")]
                 .into_iter()
                 .chain(
                     r.values
@@ -678,28 +666,13 @@ impl Table {
     }
 
     /// Whether any run belongs to a replicate group.
-    pub fn has_groups(&self) -> bool {
+    pub(crate) fn has_groups(&self) -> bool {
         self.groups.iter().any(|g| !g.is_empty())
-    }
-
-    /// Writes the groups next to the results CSV `csv` (`groups_path`) and returns that file; if no
-    /// run has a group, an old groups file of the same name is removed (a script would read it) and
-    /// there is none to return.
-    pub fn write_groups_file(&self, csv: &Path) -> std::io::Result<Option<PathBuf>> {
-        let path = groups_path(csv);
-        if !self.has_groups() {
-            return match std::fs::remove_file(&path) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-                _ => Ok(None),
-            };
-        }
-        self.write_groups_csv(std::io::BufWriter::new(std::fs::File::create(&path)?))?;
-        Ok(Some(path))
     }
 
     /// The replicate group of each run, as `Run,Group` (same encoding as `write_csv`; a run without
     /// group has an empty cell), so a script can join it to the columns of the results CSV.
-    pub fn write_groups_csv(&self, mut w: impl std::io::Write) -> std::io::Result<()> {
+    pub(crate) fn write_groups_csv(&self, mut w: impl std::io::Write) -> std::io::Result<()> {
         w.write_all(BOM.as_bytes())?;
         writeln!(w, "Run,Group")?;
         for (run, group) in self.runs.iter().zip(&self.groups) {
@@ -718,16 +691,22 @@ fn compound_of<'a>(
     lib.get(i).unwrap_or_else(|| &extra[i - lib.len()])
 }
 
-/// Library compound → its hit in each run.
-fn hits_by_compound<'a>(runs: &[&'a RunResult]) -> BTreeMap<usize, Vec<Option<&'a Found>>> {
-    let mut hits: BTreeMap<usize, Vec<Option<&Found>>> = BTreeMap::new();
+/// Library compound → its hit in each run, by compound index.
+fn hits_by_compound<'a>(runs: &[&'a RunResult]) -> Vec<(usize, Vec<Option<&'a Found>>)> {
+    let found = runs.iter().flat_map(|r| &r.found);
+    let compounds = found.map(|f| f.compound + 1).max().unwrap_or(0);
+    let mut hits: Vec<Vec<Option<&Found>>> = vec![Vec::new(); compounds];
     for (col, r) in runs.iter().enumerate() {
         for f in &r.found {
-            hits.entry(f.compound)
-                .or_insert_with(|| vec![None; runs.len()])[col] = Some(f);
+            let row = &mut hits[f.compound];
+            if row.is_empty() {
+                *row = vec![None; runs.len()];
+            }
+            row[col] = Some(f);
         }
     }
-    hits
+    let hits = hits.into_iter().enumerate();
+    hits.filter(|(_, row)| !row.is_empty()).collect()
 }
 
 /// Quant ions of a substance: the library's own (manual, then automatic), else §7.2 on the
@@ -757,14 +736,15 @@ fn compound_ions(
 
 /// The cell of one run: the summed integral of the quant ions found, if enough of them pass the filters.
 fn cell(f: &Found, ions: &[u32], need: usize, s: &TableSettings) -> Option<f64> {
-    let hit: Vec<&IonPeak> = detail::quant_peaks(f, ions, s.min_sn)
-        .into_iter()
-        .flatten()
-        .collect();
-    let discrepancy = hit.iter().map(|p| p.quality).sum::<f32>() / hit.len().max(1) as f32;
-    (hit.len() >= need && discrepancy <= s.max_discrepancy)
-        .then(|| hit.iter().map(|p| p.integral).sum())
+    let hit = || detail::quant_peaks(f, ions, s.min_sn).flatten();
+    let n = hit().count();
+    let discrepancy = hit().map(|p| p.quality).sum::<f32>() / n.max(1) as f32;
+    (n >= need && discrepancy <= s.max_discrepancy).then(|| hit().map(|p| p.integral).sum())
 }
+
+/// Up to this many cells (about 6 ms) [`table`] does not use the rayon pool: the UI thread would wait
+/// for running analyses there.
+const SERIAL_CELLS: usize = 50_000;
 
 /// `extra` are the unknowns `add_unknowns` pooled; their indices follow the library's. `quant`
 /// picks the quant ions instead of the scan's own (`StudyResult::quant`), for a table built after
@@ -811,55 +791,57 @@ pub fn table(
         .for_each(|c| *sizes.entry(&c.0).or_default() += 1);
 
     let ordered: Vec<&RunResult> = cols.iter().map(|c| c.3).collect();
-    let mut rows: Vec<Row> = hits_by_compound(&ordered)
-        .into_iter()
-        .filter_map(|(compound, found)| {
-            let c = compound_of(lib, extra, compound);
-            let ions = compound_ions(c, &found, q)?;
-            let need = s.min_ions.clamp(1, ions.len().max(1));
-            let values: Vec<Option<f64>> = found
-                .iter()
-                .map(|f| cell(f.as_ref()?, &ions, need, s))
-                .collect();
-            let rts_s = (values.iter().zip(&found))
-                .map(|(v, f)| v.and(f.map(|f| f.rt_s)))
-                .collect();
-            let mut per_group: BTreeMap<&str, usize> = BTreeMap::new();
-            // The old reproducibility filter runs before the rescan: what the rescan added does not count.
-            let counts = |v: &Option<f64>, f: &Option<&Found>| match f {
-                Some(f) if !f.rescanned && f.rescued.is_empty() => v.is_some(),
-                Some(f) if !f.rescanned => {
-                    let mut plain = (*f).clone();
-                    plain.ions.retain(|p| !f.rescued.contains(&p.mass));
-                    cell(&plain, &ions, need, s).is_some()
-                }
-                _ => false,
-            };
-            for ((v, col), f) in values.iter().zip(&cols).zip(&found) {
-                if counts(v, f) {
-                    *per_group.entry(&col.0).or_default() += 1;
-                }
+    let row = |(compound, found): (usize, Vec<Option<&Found>>)| {
+        let c = compound_of(lib, extra, compound);
+        let ions = compound_ions(c, &found, q)?;
+        let need = s.min_ions.clamp(1, ions.len().max(1));
+        let values: Vec<Option<f64>> = found
+            .iter()
+            .map(|f| cell(f.as_ref()?, &ions, need, s))
+            .collect();
+        let rts_s = (values.iter().zip(&found))
+            .map(|(v, f)| v.and(f.map(|f| f.rt_s)))
+            .collect();
+        let mut per_group: BTreeMap<&str, usize> = BTreeMap::new();
+        // The old reproducibility filter runs before the rescan: what the rescan added does not count.
+        let counts = |v: &Option<f64>, f: &Option<&Found>| match f {
+            Some(f) if !f.rescanned && f.rescued.is_empty() => v.is_some(),
+            Some(f) if !f.rescanned => {
+                let mut plain = (*f).clone();
+                plain.ions.retain(|p| !f.rescued.contains(&p.mass));
+                cell(&plain, &ions, need, s).is_some()
             }
-            let reproducible = per_group
-                .iter()
-                .any(|(g, n)| *n as f64 >= s.min_reproducibility * sizes[g] as f64);
-            // Substances only rescanned in some runs have their retention time from the others.
-            let rts: Vec<f64> = found
-                .iter()
-                .flatten()
-                .filter(|f| !f.rescanned)
-                .map(|f| f.rt_s)
-                .collect();
-            reproducible.then(|| Row {
-                compound,
-                name: c.name.clone(),
-                rt_s: rts.iter().sum::<f64>() / rts.len() as f64,
-                ions,
-                values,
-                rts_s,
-            })
+            _ => false,
+        };
+        for ((v, col), f) in values.iter().zip(&cols).zip(&found) {
+            if counts(v, f) {
+                *per_group.entry(&col.0).or_default() += 1;
+            }
+        }
+        let reproducible = per_group
+            .iter()
+            .any(|(g, n)| *n as f64 >= s.min_reproducibility * sizes[g] as f64);
+        // Substances only rescanned in some runs have their retention time from the others.
+        let rts: Vec<f64> = found
+            .iter()
+            .flatten()
+            .filter(|f| !f.rescanned)
+            .map(|f| f.rt_s)
+            .collect();
+        reproducible.then(|| Row {
+            compound,
+            name: c.name.clone(),
+            rt_s: rts.iter().sum::<f64>() / rts.len() as f64,
+            ions,
+            values,
+            rts_s,
         })
-        .collect();
+    };
+    let hits = hits_by_compound(&ordered);
+    let mut rows: Vec<Row> = match hits.len() * cols.len() <= SERIAL_CELLS {
+        true => hits.into_iter().filter_map(row).collect(),
+        false => hits.into_par_iter().filter_map(row).collect(),
+    };
     rows.sort_by(|a, b| a.rt_s.total_cmp(&b.rt_s));
     let sources = cols.iter().map(|c| c.2).collect();
     let (groups, runs) = cols.into_iter().map(|(g, n, ..)| (g, n)).unzip();
@@ -872,7 +854,7 @@ pub fn table(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::library::parse_msl;
     use crate::peaks::Detector;
@@ -945,6 +927,20 @@ mod tests {
     }
 
     #[test]
+    fn a_wrong_replicate_pattern_is_an_error_without_runs_and_substances() {
+        // md-cli checks the pattern this way before it scans.
+        let with = |replicates: &str| {
+            let s = TableSettings {
+                replicates: replicates.into(),
+                ..Default::default()
+            };
+            table(&StudyResult::default(), &[], &s, None)
+        };
+        assert!(with("eg(").is_err());
+        assert_eq!(with(r"eg(\d)"), Ok(Table::default()));
+    }
+
+    #[test]
     fn csv_quotes_fields_and_leaves_missing_values_empty() {
         let t = Table {
             runs: vec!["a,1.cdf".into(), "b.cdf".into()],
@@ -1001,26 +997,6 @@ mod tests {
             groups_path(Path::new("dir/results.csv")),
             Path::new("dir/results.groups.csv")
         );
-    }
-
-    #[test]
-    fn an_old_groups_file_is_removed_when_there_are_no_groups() {
-        let dir = std::env::temp_dir().join(format!("md-groups-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let csv = dir.join("results.csv");
-        let mut t = Table {
-            runs: vec!["a.cdf".into()],
-            groups: vec!["ctrl".into()],
-            rows: vec![],
-            ..Default::default()
-        };
-        let written = t.write_groups_file(&csv).unwrap().unwrap();
-        assert!(written.exists());
-        t.groups = vec![String::new()];
-        assert_eq!(t.write_groups_file(&csv).unwrap(), None);
-        assert!(!written.exists());
-        // Nothing to remove is not an error.
-        assert_eq!(t.write_groups_file(&csv).unwrap(), None);
     }
 
     #[test]
@@ -1234,7 +1210,7 @@ mod tests {
     }
 
     /// Two substances of 12 ions each, apart in time (early at 30 s, late at 70 s).
-    fn two_substances() -> Chromatogram {
+    pub(crate) fn two_substances() -> Chromatogram {
         let (scans, ions) = (200, 24);
         Chromatogram {
             scan_times_s: (0..scans).map(|s| s as f64 * 0.5).collect(),
@@ -1259,7 +1235,7 @@ mod tests {
     }
 
     /// The library of `two_substances`: "late" (index 0) and "early" (index 1).
-    fn two_substances_library() -> Vec<LibraryCompound> {
+    pub(crate) fn two_substances_library() -> Vec<LibraryCompound> {
         let spectrum = |first: usize| -> String {
             (0..12)
                 .map(|j| format!("({} {}) ", 60 + first + j, j + 1))
@@ -1339,6 +1315,38 @@ NUM PEAKS: 1
         };
         assert_eq!(value(d(2.0)), Some(6.0));
         assert_eq!(value(d(1.9)), None);
+    }
+
+    /// A table over [`SERIAL_CELLS`] is built in parallel; each of its halves is not.
+    #[test]
+    fn a_large_table_is_its_two_halves() {
+        let (substances, columns) = (300, 200);
+        assert!(substances * columns > SERIAL_CELLS && substances / 2 * columns <= SERIAL_CELLS);
+        let lib: Vec<LibraryCompound> = (0..substances)
+            .map(|c| LibraryCompound::new(&format!("S{c}")))
+            .collect();
+        // Two substances each share a retention time; a third of the hits is missing.
+        let hit = |r: usize, c: usize| {
+            let ions = [(100, (r * c) as f64), (200, 1.0 + c as f64)];
+            (!(r + c).is_multiple_of(3)).then(|| found(c, (c / 2) as f64, &ions))
+        };
+        let rows = |from: usize, to: usize| {
+            let runs: Vec<RunResult> = (0..columns)
+                .map(|r| {
+                    run(
+                        &format!("r{r}.cdf"),
+                        (from..to).filter_map(|c| hit(r, c)).collect(),
+                    )
+                })
+                .collect();
+            tbl(&runs, &lib, &[], &TableSettings::default())
+                .unwrap()
+                .rows
+        };
+        let half = substances / 2;
+        let whole = rows(0, substances);
+        assert_eq!(whole.len(), substances);
+        assert_eq!(whole, [rows(0, half), rows(half, substances)].concat());
     }
 
     #[test]

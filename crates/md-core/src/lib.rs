@@ -5,6 +5,7 @@ use rayon::prelude::*;
 
 pub mod analysis;
 pub mod andi;
+pub mod atomic;
 pub mod batch;
 pub mod centroid;
 pub mod cmp;
@@ -19,6 +20,7 @@ pub(crate) mod legacy_numeric;
 pub mod library;
 pub mod library_add;
 pub mod mid;
+mod netcdf;
 pub mod normalize;
 pub mod peaks;
 mod quadfit;
@@ -80,14 +82,6 @@ pub struct Baseline {
 }
 
 impl Chromatogram {
-    /// What a mass missing from `scan` reads in an ion trace: the scan's mean, or 0 once corrected.
-    pub fn missing_value(&self, scan: usize) -> f32 {
-        match self.baseline.corrected {
-            true => 0.0,
-            false => self.baseline.means.get(scan).copied().unwrap_or(0.0),
-        }
-    }
-
     /// Old `setBaselineCorrectionEnabled`: on, every intensity of a scan loses that scan's mean
     /// (`DataProvider::baselineCorrection`); off restores them. The TIC stays the uncorrected one.
     pub fn set_baseline_correction(&mut self, on: bool) {
@@ -249,9 +243,57 @@ pub fn decimate(xs: &[f64], ys: &[f64], x_min: f64, x_max: f64, buckets: usize) 
     out
 }
 
+/// Drops the inner points of flat stretches: those that stay within `tol` (in y) of the stretch's first
+/// point. The line drawn through the rest is nowhere more than `2 * tol` away, and every peak keeps its
+/// height. A chromatogram is mostly baseline, so this saves most of the drawing.
+pub fn thin(mut points: Vec<[f64; 2]>, tol: f64) -> Vec<[f64; 2]> {
+    let Some(&first) = points.first() else {
+        return points;
+    };
+    // `points[..kept]` is the result so far; `flat` the last point of the stretch being skipped.
+    let (mut start, mut flat, mut kept) = (first, None, 1);
+    for i in 1..points.len() {
+        let q = points[i];
+        if (q[1] - start[1]).abs() <= tol {
+            flat = Some(q);
+            continue;
+        }
+        if let Some(end) = flat.take() {
+            points[kept] = end;
+            kept += 1;
+        }
+        points[kept] = q;
+        kept += 1;
+        start = q;
+    }
+    if let Some(end) = flat {
+        points[kept] = end;
+        kept += 1;
+    }
+    points.truncate(kept);
+    points
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thinning_drops_flat_stretches_only() {
+        let points = |ys: &[f64]| -> Vec<[f64; 2]> {
+            (ys.iter().enumerate())
+                .map(|(i, y)| [i as f64, *y])
+                .collect()
+        };
+        let p = points(&[1.0, 1.05, 0.95, 1.0, 9.0, 4.0, 1.0, 1.02, 1.01]);
+        let kept: Vec<f64> = thin(p, 0.1).iter().map(|q| q[0]).collect();
+        // The ends of both flat stretches, the peak and its flank.
+        assert_eq!(kept, [0.0, 3.0, 4.0, 5.0, 6.0, 8.0]);
+        let ramp = points(&[0.0, 1.0, 2.0, 3.0]);
+        assert_eq!(thin(ramp.clone(), 0.5), ramp);
+        assert!(thin(Vec::new(), 1.0).is_empty());
+        assert_eq!(thin(vec![[0.0, 1.0]], 1.0), [[0.0, 1.0]]);
+    }
 
     #[test]
     fn derivative_of_a_ramp_is_its_slope_with_zero_ends() {

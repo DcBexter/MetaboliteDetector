@@ -10,7 +10,7 @@ use crate::library::{
     LibraryCompound, LibraryError, LibraryModel, LibraryPeak, LibrarySpectrum, Reader, gunzip,
     read_compound_record,
 };
-use crate::peaks::Peak;
+use crate::peaks::{Peak, nominal};
 
 impl LibraryCompound {
     /// The component as the deconvolution returns it; None without a model peak (a library compound
@@ -42,7 +42,7 @@ impl LibraryCompound {
 }
 
 /// Whether `path` names a `.cmp` file.
-pub fn is_cmp(path: &Path) -> bool {
+pub(crate) fn is_cmp(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("cmp"))
 }
@@ -89,7 +89,9 @@ pub fn components_from_file(
 
 /// The components of a `.cmp` file without its run (batch input), and scan times that are right at
 /// the apex scans only (`rt_ms / 1000`, every other scan is 0): all the batch passes read of them.
-pub fn standalone_components(path: &Path) -> Result<(SavedComponents, Vec<f64>), LibraryError> {
+pub(crate) fn standalone_components(
+    path: &Path,
+) -> Result<(SavedComponents, Vec<f64>), LibraryError> {
     let compounds = read_cmp(path)?;
     let scans = (compounds.iter().filter_map(|c| c.model.as_ref()))
         .map(|m| m.peak.last_scan as usize + 1)
@@ -131,6 +133,18 @@ fn components_of(
             "{}: component at scan {} does not fit a run of {scans} scans",
             path.display(),
             k.apex_scan
+        )));
+    }
+    // The library search has a table up to the largest mass of a component.
+    let masses = |c: &LibraryCompound| {
+        let ions = c.peaks.iter().map(|p| p.ion);
+        ions.chain(c.spectrum.masses.iter().copied())
+            .find(|m| nominal(*m).is_none())
+    };
+    if let Some(mz) = compounds.iter().find_map(masses) {
+        return Err(LibraryError::Unsupported(format!(
+            "{}: mass {mz} is not plausible",
+            path.display()
         )));
     }
     // One peak list for the run, like `deconvolute` gets it.
@@ -244,7 +258,7 @@ pub fn read_cmp(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, LibraryE
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_CMP_BYTES {
         return Err(LibraryError::Unsupported(format!(
-            "compound files larger than {MAX_CMP_BYTES} bytes"
+            "substance files larger than {MAX_CMP_BYTES} bytes"
         )));
     }
     parse_cmp(&bytes)
@@ -252,7 +266,7 @@ pub fn read_cmp(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, LibraryE
 
 /// Parses `.cmp` bytes; every length and check value is validated. The library-only fields of the
 /// compounds keep the defaults of [`LibraryCompound::new`].
-pub fn parse_cmp(bytes: &[u8]) -> Result<Vec<LibraryCompound>, LibraryError> {
+pub(crate) fn parse_cmp(bytes: &[u8]) -> Result<Vec<LibraryCompound>, LibraryError> {
     let unzipped;
     let data = if bytes.starts_with(&[0x1f, 0x8b]) {
         unzipped = gunzip(bytes)?;
@@ -267,13 +281,13 @@ pub fn parse_cmp(bytes: &[u8]) -> Result<Vec<LibraryCompound>, LibraryError> {
         // decode them when a file from an older MetaboliteDetector turns up.
         v => {
             return Err(LibraryError::Unsupported(format!(
-                "compound file version {v}"
+                "substance file version {v}"
             )));
         }
     }
     let compounds = r.list(MIN_COMPOUND_BYTES, |r| read_compound_record(r, VERSION))?;
     if r.remaining() != 0 {
-        return r.corrupt(format!("{} bytes after the last compound", r.remaining()));
+        return r.corrupt(format!("{} bytes after the last substance", r.remaining()));
     }
     Ok(compounds)
 }
@@ -290,26 +304,12 @@ fn compound_check(c: &LibraryCompound) -> u32 {
     (c.quant_ions.len() + c.features.len() + c.name.len() + c.peaks.len()) as u32
 }
 
-/// Writes a `.cmp` file (gzip) the old program can open. It is written beside `path` first and then
-/// renamed, so a failed write never leaves a broken file in its place.
+/// Writes a `.cmp` file (gzip) the old program can open, all or nothing ([`crate::atomic`]).
 pub fn write_cmp(path: impl AsRef<Path>, compounds: &[LibraryCompound]) -> std::io::Result<()> {
-    let path = path.as_ref();
-    // Per process and never over an existing file: a leftover or foreign `.part` stays untouched.
-    let mut part = path.as_os_str().to_owned();
-    part.push(format!(".{}.part", std::process::id()));
-    let created = std::cell::Cell::new(false);
-    let write = || {
-        let file = (std::fs::OpenOptions::new().write(true).create_new(true)).open(&part)?;
-        created.set(true);
-        let mut gz = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+    crate::atomic::write_with(path, |w| {
+        let mut gz = flate2::write::GzEncoder::new(w, flate2::Compression::default());
         gz.write_all(&cmp_payload(compounds))?;
-        gz.finish()?.sync_all()?;
-        std::fs::rename(&part, path)
-    };
-    write().inspect_err(|_| {
-        if created.get() {
-            std::fs::remove_file(&part).ok();
-        }
+        gz.finish().map(drop)
     })
 }
 
@@ -543,6 +543,22 @@ mod tests {
         let other: Vec<f64> = times.iter().map(|t| t + 0.1).collect();
         assert!(saved_components(&run, &other).is_err(), "another run");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn masses_no_run_has_are_refused() {
+        let file = std::env::temp_dir().join(format!("md-core-mass-{}.cmp", std::process::id()));
+        for mz in [4.2e9, f32::INFINITY, f32::NAN, -5.0] {
+            let (mut spectrum, mut peak) = (sample(), sample());
+            spectrum[0].spectrum.masses[1] = mz;
+            peak[0].peaks[1].ion = mz;
+            for compounds in [spectrum, peak] {
+                write_cmp(&file, &compounds).unwrap();
+                let e = standalone_components(&file).unwrap_err().to_string();
+                assert!(e.ends_with("is not plausible"), "{e}");
+            }
+        }
+        std::fs::remove_file(&file).ok();
     }
 
     #[test]

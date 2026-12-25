@@ -4,9 +4,9 @@
 use rust_bausteine::look::menu_button;
 use std::path::{Path, PathBuf};
 
-use crate::layout::ToolWindow;
+use crate::layout::{self, ToolWindow};
 use eframe::egui;
-use egui_plot::{Bar, BarChart, Plot};
+use egui_plot::{Bar, BarChart};
 use md_core::library::{LibraryCompound, MslType, save_mdlib, write_msl_as};
 use md_core::library_add::check;
 
@@ -192,7 +192,7 @@ impl LibraryEditor {
                         .extension()
                         .is_some_and(|e| e.eq_ignore_ascii_case("msl"))
                     {
-                        std::fs::write(&path, text)
+                        md_core::atomic::write(&path, text)
                             .err()
                             .map(|e| format!("{}: {e}", path.display()).into())
                     } else {
@@ -314,7 +314,7 @@ impl LibraryEditor {
                     egui::ScrollArea::vertical().show(ui, |ui| ed.details(ui, i));
                 }
                 None => {
-                    ui.label(t("Select a compound.", "Eine Substanz auswählen."));
+                    ui.label(t("Select a substance.", "Eine Substanz auswählen."));
                 }
             },
         );
@@ -323,10 +323,10 @@ impl LibraryEditor {
 
     fn list(&mut self, ui: &mut egui::Ui, source: Option<&Source>) {
         ui.horizontal_wrapped(|ui| {
-            if ui.button(t("New compound", "Neue Substanz")).clicked() {
+            if ui.button(t("New substance", "Neue Substanz")).clicked() {
                 self.compounds
                     // Data in the library file, so English like the file formats.
-                    .push(LibraryCompound::new("New compound"));
+                    .push(LibraryCompound::new("New substance"));
                 self.dirty = true;
                 self.select(Some(self.compounds.len() - 1));
             }
@@ -374,34 +374,29 @@ impl LibraryEditor {
             .filter(|&i| self.compounds[i].name.to_lowercase().contains(&filter))
             .collect();
         let (s, n) = (shown.len(), self.compounds.len());
-        ui.label(tf!("{s} of {n} compounds", "{s} von {n} Substanzen"));
-        let row = ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y;
-        egui::ScrollArea::vertical().show_rows(ui, row, shown.len(), |ui, rows| {
-            for &i in &shown[rows] {
-                let c = &self.compounds[i];
-                let mut name = egui::RichText::new(&c.name);
-                let issues = check(c);
-                if !issues.is_empty() {
-                    name = name.color(ui.visuals().warn_fg_color);
-                }
-                let r = ui.selectable_label(self.selected == Some(i), name);
-                let r = if issues.is_empty() {
-                    r
-                } else {
-                    r.on_hover_text(
-                        issues
-                            .iter()
-                            .map(ToString::to_string)
-                            .collect::<Vec<_>>()
-                            .join(
-                                "
-",
-                            ),
-                    )
-                };
-                if r.clicked() {
-                    self.select(Some(i));
-                }
+        ui.label(tf!("{s} of {n} substances", "{s} von {n} Substanzen"));
+        let row = layout::button_height(ui);
+        let area = egui::ScrollArea::vertical();
+        layout::rows(area, ui, row, shown.len(), |ui, row| {
+            let i = shown[row];
+            let c = &self.compounds[i];
+            let mut name = egui::RichText::new(&c.name);
+            let issues = check(c);
+            if !issues.is_empty() {
+                name = name.color(ui.visuals().warn_fg_color);
+            }
+            let r = ui.add(egui::Button::selectable(self.selected == Some(i), name).truncate());
+            // The full name where it is cut, then what is missing.
+            let cut = (r.intrinsic_size()).is_some_and(|s| s.x > r.rect.width() + 0.5);
+            let hover: Vec<_> = (cut.then(|| c.name.clone()).into_iter())
+                .chain(issues.iter().map(ToString::to_string))
+                .collect();
+            let r = match hover.is_empty() {
+                true => r,
+                false => r.on_hover_text(hover.join("\n")),
+            };
+            if r.clicked() {
+                self.select(Some(i));
             }
         });
     }
@@ -549,7 +544,7 @@ impl LibraryEditor {
         let bars = (s.masses.iter().zip(&s.values))
             .map(|(m, v)| Bar::new(*m as f64, *v as f64).width(0.3))
             .collect();
-        Plot::new("library spectrum")
+        layout::plot("library spectrum")
             .height(220.0)
             .x_axis_label("m/z")
             .y_axis_label(t("Intensity", "Intensität"))
@@ -698,6 +693,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::tests::Keys;
     use md_core::library::read_mdlib;
     use md_core::search::{PreparedLibrary, SearchSettings};
 
@@ -711,6 +707,47 @@ mod tests {
             prepared: PreparedLibrary::new(std::slice::from_ref(&c), &s),
             settings: s,
             compounds: vec![c],
+        }
+    }
+
+    /// A name longer than the list is wide is cut to its row; the tooltip and a screen reader have all
+    /// of it.
+    #[test]
+    fn a_long_name_keeps_its_row() {
+        for (width, zoom) in [(160.0, 1.0), (260.0, 1.0), (260.0, 1.5)] {
+            let names = [
+                "Alanine",
+                &"N-methyl-N-(trimethylsilyl)-".repeat(4),
+                &"x".repeat(5000),
+                "two\nlines",
+                "Valine",
+            ];
+            let mut ed = LibraryEditor {
+                compounds: names.map(LibraryCompound::new).into(),
+                ..Default::default()
+            };
+            // Nothing is missing, so the hover text is about the name only.
+            for c in &mut ed.compounds {
+                (c.spectrum.masses, c.spectrum.values) = (vec![73.0], vec![1000]);
+                (c.spectrum.rt_ms, c.spectrum.ri, c.quant_ions) = (6e5, 1100.0, vec![73.0]);
+                assert!(check(c).is_empty());
+            }
+            let mut keys = Keys::new([width, 500.0], zoom, |ui| ed.list(ui, None));
+            let tops = names.map(|n| keys.rects(n)[0].top());
+            for pair in tops.windows(2) {
+                assert!(
+                    (pair[1] - pair[0] - (tops[1] - tops[0])).abs() < 0.1,
+                    "{tops:?}"
+                );
+            }
+            for name in names {
+                let [all, seen] = keys.rects(name);
+                assert!(all.max.x <= width / zoom && all == seen, "{all:?} {seen:?}");
+            }
+            assert_eq!(
+                names[..2].iter().map(|n| keys.hover(n)).collect::<Vec<_>>(),
+                [1, 2]
+            );
         }
     }
 

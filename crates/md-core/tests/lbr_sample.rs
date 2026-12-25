@@ -4,8 +4,8 @@
 //! Passes without checking anything when the variable is not set.
 
 use md_core::library::{
-    LibraryCompound, LibraryPeak, parse_msl, read_lbr, read_mdlib, save_mdlib, write_mdlib,
-    write_msl,
+    LibraryCompound, LibraryPeak, MslType, parse_msl, read_lbr, read_mdlib, save_mdlib,
+    write_mdlib, write_msl_as,
 };
 
 #[test]
@@ -75,18 +75,39 @@ fn reads_sample_library() {
     assert_eq!(write_mdlib(&reopened), write_mdlib(&lib));
     assert_eq!(reopened, lib);
 
-    let again = parse_msl(&write_msl(&lib)).unwrap();
+    msl_reads_back(&lib);
+}
+
+/// The exported MSL reads back with the same substances and m/z, intensities as a share of 1000 of the
+/// base peak, RI and quant ions with four decimals.
+fn msl_reads_back(lib: &[LibraryCompound]) {
+    let again = parse_msl(&write_msl_as(lib, MslType::Profile, 0.5)).unwrap();
     assert_eq!(again.len(), lib.len());
-    for (a, b) in again.iter().zip(&lib) {
-        assert_eq!(
-            (&a.name, &a.spectrum.masses, &a.spectrum.values),
-            (&b.name, &b.spectrum.masses, &b.spectrum.values)
-        );
-        assert_eq!(
-            (a.spectrum.ri, &a.quant_ions, &a.features),
-            (b.spectrum.ri, &b.quant_ions, &b.features)
+    let same = |a: f64, b: f64| (a - b).abs() <= 0.000_051;
+    for (a, b) in again.iter().zip(lib) {
+        let (s, t) = (&a.spectrum, &b.spectrum);
+        assert_eq!((&a.name, &s.masses), (&b.name, &t.masses));
+        let base = f64::from(*t.values.iter().max().unwrap());
+        for (v, w) in s.values.iter().zip(&t.values) {
+            let share = f64::from(*w) / base * 1000.0;
+            // A peak never becomes 0.
+            assert!(
+                (f64::from(*v) - share.max(1.0)).abs() <= 0.5,
+                "{}: {v} {share}",
+                b.name
+            );
+        }
+        assert_eq!(s.values.len(), t.values.len());
+        assert!(same(s.ri, t.ri), "{}: {} {}", b.name, s.ri, t.ri);
+        assert_eq!(a.quant_ions.len(), b.quant_ions.len(), "{}", b.name);
+        let mut ions = a.quant_ions.iter().zip(&b.quant_ions);
+        assert!(
+            ions.all(|(x, y)| same(f64::from(*x), f64::from(*y))),
+            "{}",
+            b.name
         );
     }
+    assert!(lib.iter().any(|c| !c.quant_ions.is_empty()));
 }
 
 /// Version 5 files written by the old program itself and what it reads back from them (`old.tsv`),
@@ -237,7 +258,6 @@ fn reads_old_version_5_libraries() {
 /// import and export both normalise).
 #[test]
 fn msl_export_matches_the_old_program() {
-    use md_core::library::{MslType, write_msl_as};
     let (Ok(lbr), Ok(prefix)) = (
         std::env::var("MD_LBR_SAMPLE"),
         std::env::var("MD_MSL_GOLDEN"),

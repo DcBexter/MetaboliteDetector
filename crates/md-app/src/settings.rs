@@ -246,6 +246,7 @@ impl Settings {
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical()
                     .max_height(ui.available_height() - 60.0)
+                    .auto_shrink([false, true])
                     .show(ui, |ui| {
                         pick = self.libraries(ui, libraries);
                         ui.strong(crate::guided::text::mode());
@@ -272,7 +273,7 @@ impl Settings {
         egui::Grid::new("libraries").num_columns(3).show(ui, |ui| {
             for (name, path, which, hint) in [
                 (
-                    t("Compound library", "Substanzbibliothek"),
+                    t("Substance library", "Substanzbibliothek"),
                     paths[0],
                     Pick::Library,
                     t(
@@ -304,7 +305,7 @@ impl Settings {
         ui.add_space(8.0);
         ui.strong(t("Appearance", "Darstellung"));
         let a = &mut self.appearance;
-        ui.checkbox(&mut a.axes_labels, t("Axes labels", "Achsentitel"))
+        ui.checkbox(&mut a.axes_labels, t("Axis titles", "Achsentitel"))
             .on_hover_text(t(
                 "Axis titles on the spectrum, the Detected Peaks plot and the y axis of the chromatograms",
                 "Achsentitel am Spektrum, am Plot der erkannten Peaks und an der y-Achse der Chromatogramme",
@@ -380,7 +381,7 @@ impl Settings {
                 let mut file = self.draft.clone();
                 (file.an_deconvolution_width).get_or_insert_with(|| auto_width(times.unwrap_or_default()));
                 self.note = Some(
-                    std::fs::write(&path, file.to_bytes())
+                    md_core::atomic::write(&path, file.to_bytes())
                         .map(|()| msg!("Saved {}", "Gespeichert: {}", path.display()))
                         .map_err(|e| format!("{}: {e}", path.display()).into()),
                 );

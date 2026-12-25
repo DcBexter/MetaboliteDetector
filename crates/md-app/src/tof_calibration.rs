@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use eframe::egui;
-use egui_plot::{Line, Plot, VLine};
+use egui_plot::{Line, VLine};
 use md_core::decimate;
 use md_core::job::Cancel;
 use md_core::tof::{TofCalibration, TofError, peak_bin};
@@ -14,7 +14,7 @@ use md_core::tof::{TofCalibration, TofError, peak_bin};
 use crate::Job;
 use crate::errors;
 use crate::lang::{Msg, msg, t, tf};
-use crate::layout::ToolWindow;
+use crate::layout::{self, ToolWindow};
 
 /// One reference ion: a peak of the run (TOF bin) and the m/z it stands for. Rows that are not
 /// `used` stay in the table but out of the fit.
@@ -223,14 +223,20 @@ impl TofWindow {
             return;
         }
         let (xs, ys, rows) = (&self.xs, &self.ys, &self.rows);
-        let shown = Plot::new("tof bins")
-            .height(180.0)
-            .x_axis_label(t("TOF bin", "TOF-Bin"))
-            .y_axis_label(t(
+        const HEIGHT: f32 = 180.0;
+        let titles = [
+            t(
                 "Intensity (sum of all scans)",
                 "Intensität (Summe aller Scans)",
-            ))
-            .y_axis_formatter(|m, _| crate::view::compact(m.value, m.step_size))
+            ),
+            t("Intensity", "Intensität"),
+        ];
+        let room = HEIGHT - crate::layout::X_AXIS_PX;
+        let y_title = crate::layout::fitting_title(ui, room, &titles.map(String::from));
+        let shown = layout::plot("tof bins")
+            .height(HEIGHT)
+            .x_axis_label(t("TOF bin", "TOF-Bin"))
+            .y_axis_label(y_title)
             .show(ui, |p| {
                 let width = p.response().rect.width().max(100.0) as usize;
                 let (lo, hi) = match p.auto_bounds().x {

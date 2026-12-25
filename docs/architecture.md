@@ -12,7 +12,8 @@ The old Qt5/C++ version (3.3, 2020) is the behavioural reference; its features a
 | GUI | [egui](https://github.com/emilk/egui)/eframe + egui_plot | Pure Rust, single executable, interactive plots that handle large series. Chosen by the maintainer 2026-10-19. |
 | File dialogs | rfd | Native dialogs on every OS. |
 | UI language | `sys-locale`, app only | The system language as the default (S8); already in the tree through winit. See [UI language](#ui-language). |
-| NetCDF | `netcdf3` (pure Rust) | ANDI-MS files are NetCDF-3; no libnetcdf/HDF5 C dependency to ship on Windows. |
+| NetCDF | own reader (`netcdf.rs`), `netcdf3` (pure Rust) for writing | ANDI-MS files are NetCDF-3; no libnetcdf/HDF5 C dependency to ship on Windows. Why not `netcdf3` for reading: see [NetCDF import](#netcdf-import). |
+| Replacing files | `winsafe`, Windows only | Safe wrapper of `ReplaceFileW`, which keeps the access rights of the old file. See [Export](#spectrum-normalisation-and-export). |
 | Parallelism | rayon | Data-parallel loops over scans, ions and files. |
 | Updates | [rust-bausteine](https://github.com/DcBexter/rust-bausteine), app only | Shared by the maintainer's egui programs: looks for releases on GitHub, verifies the download, exchanges the binaries and shows the windows. See [Updates](#updates). |
 | R console | Not ported directly | RInside tied the old app to a Linux R install. Decision (#26): no embedded R. The batch table exports as CSV (`Table::write_csv`, shared by app and md-cli) and `scripts/r/load_results.R` loads it as `data` like the old console. Optional embedded scripting later. |
@@ -26,6 +27,7 @@ rust-toolchain.toml     pinned Rust version with clippy and rustfmt; Renovate ra
 crates/md-core/         library: data model, import/export, analysis algorithms (no GUI deps)
   src/lib.rs            Chromatogram (flat ANDI-style arrays), TIC/SIC, plot decimation
   src/andi.rs           ANDI-MS NetCDF import with input validation, NetCDF export
+  src/netcdf.rs         NetCDF-3 reader behind it: header, fixed and record variables
   src/diskscan.rs       old raw-data cache (.bin + .idx) reader, RI calibration stored in the .idx
   src/library.rs        compound libraries: old .lbr (versions 2-5) reader, AMDIS MSL import/export,
                         library text format (.mdlib) read/write
@@ -43,12 +45,20 @@ crates/md-core/         library: data model, import/export, analysis algorithms 
   src/search.rs         library search: spectrum and RI scores, one-to-one assignment of components
   src/batch.rs          batch quantification: many runs → substance × run table, quant ions
   src/batch/edit.rs     edits of the shown table (Edits, Act: drop or move runs and substances), hit index per run
+  src/batch/detail.rs   what lies behind a cell of that table: integral per quant ion, other library hits
+  src/batch/rescan.rs   rescan of missing quant ions in the ion traces
+  src/batch/untargeted.rs components no library entry claimed, as a temporary library over all runs
+  src/batch/samples.rs  sample table: replicate groups the file names do not tell
+  src/batch/group_stats.rs statistics of the replicate groups per substance
   src/batch/export.rs   the export file set as contents in memory (results, groups, group statistics, settings, ions); md-app writes them
   src/normalize.rs      normalisation of the batch table (internal standard, total signal, pool, z-score)
   src/view.rs           view model of the tables: display rules (missing as 0, NaN sort, digits, axis index), batch view cached per generation; hit labels on the TIC, label overlap, LABELLED_PEAKS
+  src/results.rs        result rows of one run: library match, sort order and filter of the component list
+  src/detail.rs         numbers of one component (S/N, sharpness, peak discrepancy) and its spectrum against the library's
   src/mid.rs            MID solver (corrections by sum formula, reference spectra, replicate mean)
   src/mid/report.rs     MidReport: the result of a MID scan, run and substance moves (shares `batch::pick` with the batch table), statistics, text exports (no egui)
-  src/mid/              MID wizard pipeline (fragments, MID library, per-substance MIDs, group
+  src/mid/study.rs      run_mid_study: a whole MID determination (MID library, shift reference, run_study, columns of missing runs) from MidStudy to MidReport
+  src/mid/              the steps of the MID wizard (fragments, MID library, per-substance MIDs, group
                         statistics, the old text exports) and the FRAG "Export MIDs" of the batch table
   src/centroid.rs       centroided and nominal-mass spectra (NetCDF and MSL export)
   src/fastflight.rs     FastFlight TOF raw data (MsData.FFT/.FFC) import; src/tof.rs: its m/z calibration (.mzcalib)
@@ -57,7 +67,8 @@ crates/md-core/         library: data model, import/export, analysis algorithms 
   src/library_add.rs    add a found component to a library, copy RTs into a target library
   src/spectrum.rs       spectrum normalisation (none, base peak, unit, relative)
   src/stats.rs          two-group biomarker table (Welch/paired t-test), five-number summary, PCA
-  src/csv.rs            CSV writer for plotted series
+  src/csv.rs            text rules of every table export (quoting, formula guard) and the CSV of plotted series
+  src/atomic.rs         writes a user's file all or nothing (new file beside it, then exchanged)
   examples/perf.rs      performance smoke test on synthetic large runs
   examples/batch.rs     batch quantification timing on real files
   tests/                integration tests (example data, golden test against the old version)
@@ -67,6 +78,7 @@ crates/md-app/          egui desktop app (binary `metabolite-detector`), drawing
   src/status.rs         bottom status bar
   src/run_list.rs       left area: the open runs, the component list below them
   src/results.rs        the component list: sortable, works without a library, ↑/↓, CSV and .cmp (rows, apex order, order and filter in md-core; the run's components keep the deconvolution order, see the untargeted test)
+  src/detail.rs         panel of the selected component, its spectrum against the library hit
   src/central.rs        centre: TIC/SIC plots, scan cursor, scan/RT entry, spectrum
   src/detected_peaks.rs Detected Peaks: ion traces of the selected component beside the spectrum
   src/view.rs           chromatogram view options (derivative, time unit, auto Y, score filter) and the run info window
@@ -78,6 +90,8 @@ crates/md-app/          egui desktop app (binary `metabolite-detector`), drawing
   src/jobs.rs           `Job<T>`: a worker thread with `Progress`, `Cancel` and panic report; dropping it cancels. `Slot<T>` holds one job of a window (start, poll with repaint, cancel); new windows take a `Slot`
   src/calibration.rs    RI calibration window (alkane search, .calib load/save)
   src/isotopes.rs       natural isotope calculator window
+  src/settings.rs       settings window, settings files, re-analysis of the open runs when they change
+  src/guided.rs         Guided/Expert mode and the four step-by-step flows
   src/mid.rs            MID window: labelled/unlabelled runs, correction, result tree, bar plots, exports
   src/export.rs         spectrum normalisation picker, CSV and PNG export of the shown plots
   src/layout.rs         list/details split, main-window areas (`Panels`, `dock`), where tool windows first open; a test opens every
@@ -86,10 +100,15 @@ crates/md-app/          egui desktop app (binary `metabolite-detector`), drawing
   src/identify.rs       library loading, hit labels on the TIC and the hit list of a component
   src/library_editor.rs library editor window (compounds, RI, quant ions, FRAG, comments; saves .mdlib)
   src/library_editor/add.rs  its "Add component" and "Copy RTs" dialogs (#80)
+  src/library_editor/extras.rs  its fields from `.lbr` versions 3 to 5: automatic quant ions, ion frequency, MID fragments
   src/batch.rs          batch quantification window and result table
   src/statistics.rs     biomarker statistics window: two-group table, box plots, PCA plots
   src/style.rs          app-wide look egui lacks (symbol font fallback, solid scroll bars, window margin, single-line text at the top, table cell padding); rules in DESIGN.md
+  src/lang.rs           UI language: every text as an English/German pair; src/errors.rs: German for md-core's errors (errors.txt)
+  src/persist.rs        saved state `app.ron`, its backup, import of the 3.3 settings
+  src/update.rs         Help → updates: what rust-bausteine needs to know, `update.txt`, update through the setup
   src/ui_tests.rs       glyph check for UI strings; ignored headless screenshot test (docs/ui-quality.md)
+  build.rs              the program icon in the Windows exe
 crates/md-cli/          headless batch quantification (binary `md-cli`), depends on `md-core` only
   src/main.rs           options, settings/library/calibration loading, CSV output
   tests/                runs the binary on the 15 example runs
@@ -122,9 +141,11 @@ Large studies (hundreds of runs, tens of millions of points each) are the normal
    matching the old `GCMSDiskScan<int, float>`. Accumulate sums in `f64`.
 2. **Never block the UI.** File loading and every analysis step run on worker threads; the UI polls
    results and shows progress. Long jobs must be cancellable: every background job is a `jobs::Job`
-   with the `Cancel` and `Progress` of `md_core::job`, which the command line uses too. Each operation has one function that takes the `Cancel` (callers without a job pass `&Cancel::default()`). Cancel is cooperative: a job checks between steps, and the long md-core steps take the `Cancel` themselves: `fastflight::bin_spectrum` (per scan), `andi::write_with_tic` (per variable), `Chromatogram::sic` / `ri::marker_peaks` (per scan) and `map_compounds_to_library` (per component); a plain file read still runs to its end. Opening runs can be cancelled from the status bar. Each job has a test that a set `Cancel` gives no result (for `write_with_tic`, `bin_spectrum`, `marker_peaks`, `sic` and `map_compounds_to_library` it is set inside the loop with `Cancel::after(n)`, md-core tests only); closing a job's window or dropping the `Job` discards its result. A cancel-checked parallel loop writes into a preallocated `Vec` instead of collecting `Option`s (the latter cost about 1.4 ms per SIC call).
+   with the `Cancel` and `Progress` of `md_core::job`, which the command line uses too. Each operation has one function that takes the `Cancel` (callers without a job pass `&Cancel::default()`). Cancel is cooperative: a job checks between steps, and the long md-core steps take the `Cancel` themselves: `fastflight::bin_spectrum` (per scan), `andi::write_with_tic` (per variable), `Chromatogram::sic` / `ri::marker_peaks` (per scan), `map_compounds_to_library` (per component) and the MID fits (`mid::correct_by_formula`, `correct_by_reference`: per column of the design matrix and of the least-squares solution); a plain file read still runs to its end. Opening runs can be cancelled from the status bar. Each job has a test that a set `Cancel` gives no result (for `write_with_tic`, `bin_spectrum`, `marker_peaks`, `sic`, `map_compounds_to_library` and the MID fits it is set inside the loop with `Cancel::after(n)`, md-core tests only); closing a job's window or dropping the `Job` discards its result. A cancel-checked parallel loop writes into a preallocated `Vec` instead of collecting `Option`s (the latter cost about 1.4 ms per SIC call).
 3. **Draw proportional to pixels, not data.** Line plots go through `md_core::decimate`
-   (min/max per pixel bucket of the visible range), so peaks stay visible at any zoom.
+   (min/max per pixel bucket of the visible range), so peaks stay visible at any zoom, and the chromatograms
+   through `md_core::thin`, which leaves out the inner points of flat stretches (at most 0.2 px off). Component
+   marks and names outside the view are skipped.
    The first derivative of a trace is cached per run (`Run::d_tic`, `Run::d_sic`), not computed per frame; both are freed when the derivative view is switched off.
 4. **Parallel by default.** Per-scan, per-ion and per-file work uses rayon.
 5. **Index once, query many.** m/z is sorted within each scan (binary search for SICs). Peak detection
@@ -184,13 +205,71 @@ the search over the 12 000 components of the run takes 21.2 ms here against 19.3
 list it replaced needed 16 bytes per hit (about 144 MB at cutoff 0). The rest of the gap, about 2 ms, is not explained.
 Tracked in #396.
 
+#571, batch window and opening of runs (one session on 2026-12-25, 8 alternating pairs on a busy machine with 32 threads,
+medians, measured at high process priority, `b424d11` is main before). The table is bit-identical. It is built on the UI thread;
+`examples/perf.rs` prints it for 1 000 substances × 200 runs. While background analyses fill the rayon pool it waits for them:
+59 ms at 1 000 × 200 (before 41 ms) and 65 ms at 5 000 × 200 (before 276 ms). Threads of its own instead of the pool stalled
+for seconds under that load. Tables of up to 50 000 cells (`SERIAL_CELLS`) therefore do not use the pool: 200 × 50 takes 1 to 2 ms
+when idle either way, but under load the pool made it wait 29 ms (median) to 285 ms. The hit index stays serial: the pool saved 5 to 30 ms once per scan, but cost more on an overloaded machine.
+
+| Operation (substances × runs) | `b424d11` | #571 |
+|---|---|---|
+| Result table, 1 000 × 200 / 5 000 × 200 / 1 000 × 1 000 | 49 / 238 / 262 ms | 3.7 / 19 / 20 ms |
+| Shown table after removing a substance, 5 000 × 200 | 45 ms | 9.9 ms |
+| Frame of the batch window, 1 000 × 200 / 1 000 × 1 000 | 7.4 / 36 ms | 2.4 / 12 ms |
+| Order of 12 000 components, unsorted (every frame) | 1.6 ms | 0.2 ms |
+| Open 20 runs of 138 MiB: time / peak memory | 2.4 s / 4.6 GiB | 1.9 s / 3.7 GiB |
+
+The batch table lays out only the value cells on screen, plus every text that could widen its column, so widths and scrolling
+stay the same (`cells_out_of_sight_change_nothing_on_screen`); values too long for the width of their column's heading therefore gain nothing.
+With a screen reader every cell is laid out. Files are opened up to 1 GiB at a time (`loading::Gate`): 512 MiB saved
+another 0.1 to 0.2 GiB on 10 large runs but opened them slower (one run each). Measured again with the one-pass NetCDF reader,
+the limit still pays: 20 large runs 1.9 s / 4.9 GiB without it, 1.8 s / 3.7 GiB with it (medians of 7); 150 small ones do not notice.
+
 Real runs (TargetSearchData, 4 400 scans, ~745 000 points, 6 MB `.cdf`): read + TIC 13–25 ms per
-file; all 15 runs in 0.27 s; ion traces + peak detection 4–8 ms per file, 630–950 peaks in 236 traces;
+file and all 15 runs in 0.27 s before #571 (about 4 ms and 0.06 s since); ion traces + peak detection 4–8 ms per file, 630–950 peaks in 236 traces;
 with deconvolution 5–10 ms per file, 13–20 components of 15–21 ions
 (`cargo test --release -p md-core --test example_data -- --nocapture`).
-The app opens all 15 as an overlay in 0.06–0.21 s (one loader thread per file; status bar shows the time).
-The whole file is read into memory first because `netcdf3` seeks per record (1.8 s per file on a
-plain `File`).
+The app opens all 15 as an overlay in 0.06–0.21 s (one loader thread per file, up to 1 GiB of files at a time; status bar shows the time).
+
+#571, one pass per record variable instead of a seek per value (the reader in [NetCDF import](#netcdf-import)).
+Old and new alternating at high priority on a busy machine, minimum / median; 11 pairs of `md-cli` on the 15 real runs with
+the library `library.txt` (same tables; measured near the end of #571 against main, `31ab306`), 7 pairs of `examples/perf.rs` (18 M points):
+
+| Operation | before | after |
+|---|---|---|
+| `md-cli`, 15 runs, 4 in parallel | 171 / 214 ms, 87 MiB peak | 102 / 140 ms, 61 MiB peak |
+| `md-cli --untargeted --rescan`, same runs | 722 / 789 ms, 89 MiB peak | 575 / 626 ms, 62 MiB peak |
+| Reading the 15 runs one after the other, best of 9 each | 298 ms | 58 ms |
+| `perf.rs`, read `.cdf`, points as records (vendor files) | 454 / 495 ms | 89 / 148 ms |
+| `perf.rs`, read `.cdf`, one block per variable (our export) | 89 / 118 ms | 70 / 110 ms |
+
+In the same session as `md-cli`, "Export MIDs (FRAG)" takes 0.36 s instead of 1.81 s (median of 9, 1 000 substances × 200 runs);
+peak detection, deconvolution and the start of the app did not change beyond the noise.
+
+Scrolling lists (`layout::rows`, median of 5 alternating runs against `b424d11`, per frame, at rest, with Tab and with the focus
+in the list): 300 runs in the run list take 0.4 ms instead of 2.0 to 2.2 ms. The substances of the library editor take about as
+long as before, 0.4 ms for 5 000, 3 ms for 50 000 and 13 to 16 ms for 250 000, because the filter looks at every name.
+
+## NetCDF import
+
+`andi::read` reads the whole file into memory and decodes the five ANDI-MS variables it needs with
+`netcdf.rs`, a reader for NetCDF-3 (classic and 64-bit offset). The vendors' files store the points as
+records: one short mass, 2 bytes of padding and one int intensity per point. The reader walks each record
+variable once from its own offset in steps of the record size, which it adds up from the header (without
+padding when there is a single record variable), and converts straight to `f32`. A file whose header leaves
+the number of records open gets it from the file size.
+
+The reader of the `netcdf3` crate (0.6.1) is not used, because it seeks for every value of a record variable,
+reserves memory for the counts a header claims (a 16-byte file asked for 64 GiB and ended the program)
+and parses the header again for every KiB of it (a 6 MB attribute took 58 s). It stays for writing.
+
+Files come from users, so reading is a trust boundary: every count and offset is checked against the
+bytes that are there before anything is allocated, with checked arithmetic. All variables read together may not have
+more bytes than the file, so a small file whose variables share their bytes cannot fill the memory (10 MB took
+3.2 GiB). A NaN scan time, start or point count is refused as well. `AndiError` says what is wrong in words for
+users: file missing, a folder, not NetCDF, NetCDF-4 or CDF-5, damaged (cut off, invalid header or overlapping
+variables), or an ANDI-MS variable missing.
 
 ## Peak detection
 
@@ -312,8 +391,7 @@ scan (§6.4). Times are seconds like `Chromatogram`; the `.calib` file holds mil
 
 Calibration from a run: `marker_peaks` runs the matched detector (§3.3) on the marker ion trace (± 0.5)
 and takes the highest raw scan of each peak. `series_points` gives the n highest peaks, in time order, the
-RIs of an alkane series (C10, C11, … → 1000, 1100, …); `window_points` takes the highest peak in a known
-time window per marker. The app's *Analysis → RI calibration* window finds alkanes in the active run
+RIs of an alkane series (C10, C11, … → 1000, 1100, …). The app's *Analysis → RI calibration* window finds alkanes in the active run
 (m/z 57, C10–C36 by default) or loads/saves a `.calib`; the calibration applies to all open runs and to the
 library search, and the status bar shows the RI of the scan or selected component.
 
@@ -423,15 +501,12 @@ Conscious deviations:
   which makes the old 0.01 m/z tolerance and its double-match quirk (§5.3) irrelevant. Negative intensities
   and masses below 0.5 are dropped.
 - **Hits need a score above zero.** The old search keeps pairs with score 0 and may even assign them; here they are
-  no hits. The cutoff is applied during the search; the app searches with 0 like the old GUI. A higher cutoff
+  no hits. The cutoff is applied during the search; the app uses `LS_CUTOFF` (#399), the old GUI 0. A higher cutoff
   yields the same assignments above it, because the greedy assignment takes pairs in descending score.
 - **Ties are deterministic**: lower library index, then lower component index (old: pointer order).
 - The Wave score variants are not ported (§5.9). `LS_USE_SCALED_LIB` is only stored: 3.3 reads it nowhere either (§4b.4).
   `LS_IDENTIFICATION_ALGORITHM` is not ported either: the old app never writes it, so only algorithm 0 (the
   ported one) runs there (file-formats.md §5).
-- **Settings are not kept between sessions.** The old app stores the NIST path (`rc_lib_nist_file`) and the
-  `SQL_*` values with QSettings; the rewrite keeps no app preferences yet, so the NIST library is opened per
-  session and the two values hold until the app closes (loading an old settings file keeps them).
 
 ## Batch quantification
 
@@ -507,7 +582,7 @@ All 15 example runs against the TargetSearchData library (12 entries, converted 
 2026-10-20 on a loaded machine: 1.1 s with 1 run in memory (33 MiB peak working set), 0.17 s with 4
 (90 MiB), 0.10 s with 15 (189 MiB). 150 runs (the 15 ten times) with 4 take 2.6 s and stay at 82 MiB, so
 memory depends on the runs in memory, not on the study size (`examples/batch.rs`). Reading the file
-(~27 ms per run) is the largest share. Untargeted, the 15 runs give 97 unknown substances besides the 5
+(~27 ms per run then, about 4 ms since #571) was the largest share. Untargeted, the 15 runs give 97 unknown substances besides the 5
 library substances; with the rescan 380 of 1530 cells of 102 substances are filled (435 ions added, 2 ms
 pooling, 1.1 s rescan with 4 in parallel), measured 2026-10-20 with `examples/batch.rs` after #110.
 Reusing the pass-1 peaks (#363) takes the rescan of the 15 runs with 4 in parallel from 80 to 66 ms
@@ -526,21 +601,27 @@ cargo run --release -p md-cli -- --library lib.msl --settings algorithms.setting
     --replicates '^(.+)_\d+\.cdf$' -j 8 -o table.csv study/*.cdf
 ```
 
-Runs are `.cdf`/`.nc` or old `.bin` files (shell globs expand them). `--settings` is the old settings file
+Runs are `.cdf`/`.nc` or old `.bin` files (shell globs expand them; under Windows, where the shells do not, md-cli
+expands `*` and `?` in the file name itself). `--settings` is the old settings file
 (`GcmsSettings::from_bytes`): its `AN_*`/`LS_*` values drive peak detection, deconvolution and search, its
 `QUANT_*` values are the quant defaults, which `--ions`, `--min-dist` and `--quality-cutoff` override.
 `--replicates`, `--min-reproducibility`, `--min-ions`, `--min-sn`, `--max-discrepancy` and `--exclude-ions`
 (`QUANT_EXCL_IONS`) are the batch window's filters; `--untargeted`, `--rescan` and
 `--shift-reference` (needs `-c`; `--shift-cutoff`) switch on the passes above. The CSV is
 `Table::write_csv` (UTF-8 with byte order mark for Excel, `Substance,RT_s,Quant_ions,<run>...`, empty cell = not
-quantified; names that start with `=`, `+`, `-` or `@` get a leading `'`); with replicate groups, `-o FILE`
-and the app's export also write `FILE.groups.csv` (`Run,Group`, `Table::write_groups_file`) and
-`FILE.groupstats.csv` (`Table::write_group_stats_file`: per group `Mean_`, `Rel_Std_Err_`, `Hits_` and with a group
+quantified; names that start with `=`, `+`, `-` or `@` get a leading `'`, names with `,`, `;`, a tab, a quote or a line
+break are quoted: `csv::text_cell`, the one rule of every CSV export); with replicate groups, `-o FILE`
+and the app's export also write `FILE.groups.csv` (`Run,Group`, `Table::write_groups_csv`) and
+`FILE.groupstats.csv` (`Table::write_group_stats_csv`: per group `Mean_`, `Rel_Std_Err_`, `Hits_` and with a group
 `BLANK` (the app: the group named in "Blank group"; md-cli: `BLANK`) `P_blank_`, last `P_ANOVA`, unrounded, empty = not defined; the same numbers as the "Group statistics" view,
 which takes them from `Table::group_stats`; the app writes it not for z-scores, #222; the old `exportData` writes the shown table cell by cell, so its group
 view had the p-value column too, #222); `-o FILE` always
 writes `FILE.settings.csv` and, with `--ion-integrals`, `FILE.ions.csv` (see "Details behind a cell"); progress and
-failed runs go to stderr, and the exit code is 2 if the table is complete except for unreadable runs.
+failed runs go to stderr, and the exit code is 2 if the table is written but some runs could not be read or a file
+next to it could not be written (it is named, and an old version of it removed). Any other error is exit code 1 and
+writes no table, also when no run at all could be read. The app and md-cli build the files with `batch::export_set` and
+write them with `batch::save_set`. Before the scan md-cli checks the `--replicates` pattern, that every file can be
+written, and that none of them is one of its inputs (compared by real path); old files are replaced only after the scan.
 The default CSV format (`,` and decimal points) never changes, so scripts keep working; a spreadsheet with German
 locale reads `.` as thousands mark (`293.808` becomes 293808, #249). `--excel-de` (the app: "Excel (German)")
 rewrites every file of the export with `csv::to_excel_de`: `;` separators and decimal commas in the number
@@ -568,7 +649,7 @@ Opening a run in the app uses `cmp::saved_components` and `ri::saved_calibration
 becomes the run's own calibration. A `.calib` has no RT shift, so it drops a shift stored in the `.idx`;
 it wins because it is the file the user saved last (the app's "Save .calib" suggests that name). A `.cmp`
 whose apex times do not match the run's scan times, a broken file and versions 1 to 3 of `.cmp` (no sample
-to decode them from) only give a warning: the run opens with its own analysis. The ion peaks of the file
+to decode them from), or with a mass of 65 536 or more only give a warning: the run opens with its own analysis. The ion peaks of the file
 become the run's `Peak` list (`cmp::SavedComponents`), so the component panel shows S/N, sharpness and
 discrepancy for loaded components too (#126); a saved peak has no ion-trace row (`Peak::row` is 0).
 
@@ -593,8 +674,8 @@ components and RIs the search used, so it costs no second pass; a failed write, 
 batch map to (two `x.cdf` into one folder, neither is saved; names compared without case on Windows and
 macOS), or a name that is itself an input of the batch, is an error of that run and keeps its result.
 `.cmp` inputs are not saved again. In a folder a FastFlight run (`r1/MsData.FFT`) is saved as `r1.cmp`.
-`write_cmp` writes a new `<name>.<pid>.part` and renames it, so a failed write leaves no broken `.cmp`; an existing
-file is replaced, as by the old wizard.
+`write_cmp` is atomic (`md_core::atomic`), so a failed write leaves no broken `.cmp`; an existing file is replaced, as
+by the old wizard.
 
 Test `crates/md-core/tests/old_results.rs` checks files the old binary wrote itself (never committed):
 
@@ -696,12 +777,15 @@ The golden test found three porting errors in peak detection, now fixed:
 NIST text (`.sdf`, §6.3) and NIST MSP text (`.msp`, §6.4). NIST data is licensed and never committed; the
 tests use the synthetic `tests/data/synthetic-nist.sdf`.
 Library files come from users, so reading is a trust boundary: every length is checked against the
-remaining bytes before anything is allocated, check values are verified, gzip output is capped at 1 GiB,
+remaining bytes before anything is allocated, check values are verified, gzip output is capped at 100 times
+the file size (real files: 2 to 5 times; at least 16 MiB, at most 1 GiB), the lists of a file at 2 GiB in memory,
 and errors are returned instead of panics. Versions 4 and 5 carry peaks and a model peak per compound
 (§1.6, `LibraryCompound::peaks` and `model`), version 3 adds `formulas`, version 5 `mid_sizes`. Version 2
 and 3 compounds with peak records are rejected as not supported (their layout is unknown). Strings are read
 as UTF-8, falling back to Latin-1. The 40-byte peak records of versions 2 and 3 (§1.3) are kept verbatim
-as `blocks`. `tests/lbr_sample.rs` checks the sample library `lib_aa.lbr` from the old package when
+as `blocks`. An import from MSL, NIST or TargetSearch text records the file as `source`, by its name only: the old program
+wrote the full path, which often names a person. Sources a library already has are kept as they are.
+`tests/lbr_sample.rs` checks the sample library `lib_aa.lbr` from the old package when
 `MD_LBR_SAMPLE` points to it, and with `MD_LBR_V5_DIR` the version 5 files that the old program wrote and
 read back (`tools/golden/make-lbr-v5.sh`); none of these files is committed.
 
@@ -764,8 +848,7 @@ end
   noise factor and the model values. `formula` is `begin end formula` (formula escaped like text, may be
   empty), `mid_size` is `begin end size`.
 - Reading is a trust boundary like `.lbr`: files over 1 GiB are rejected, every error names its line.
-  `save_mdlib` writes `<file>.tmp`, syncs it to disk and renames it over the target, so a failed save
-  never leaves half a library.
+  `save_mdlib` is atomic (`md_core::atomic`), so a failed save never leaves half a library.
 
 The library editor (File → Library editor…, `crates/md-app/src/library_editor.rs`) edits a copy of
 the open library or a new one: create, delete and rename compounds, add the selected component of the
@@ -823,8 +906,39 @@ Spectra are centroid in this rewrite (NetCDF and `.bin` hold ions, not profile p
 profile/centroid switch. File → Export (`crates/md-app/src/export.rs`) writes the shown chromatogram of the
 active run (TIC and/or SIC, every scan, not the decimated plot points) and the shown spectrum (with the
 chosen normalisation) as CSV through `md_core::csv::write_columns`, and each plot as PNG. PNG is a crop of
-egui's own window screenshot, so it looks exactly like the screen. Files are written to `<name>.part` and
-renamed.
+egui's own window screenshot, so it looks exactly like the screen.
+
+Every file the user saves (exports, libraries, settings, calibrations, `app.ron.bak`) goes through `md_core::atomic`:
+a new `<name>.<pid>-<n>.part` beside the target, synced to disk and put in its place, so a full disk or a crash
+leaves the old file whole (exceptions below). A symlink stays a link, the rights of an existing file stay, and a read-only or locked
+file is an error instead of being replaced. Only eframe's own `app.ron` is not written this way (see `persist.rs`).
+
+- **Windows:** a new file has the rights (ACL) of its folder, and a rename keeps them. So when a file is replaced, its
+  `.part` gets the ACL, creation time and alternate streams of the old file while it is still empty, and no other
+  program can open it until it is in place. `ReplaceFileW` copies them: the `.part` starts as a second name (hard link)
+  of the old file, and an empty file takes the place of that name; the old file itself is not touched. `unsafe` is
+  forbidden in the workspace, so the call comes from `winsafe` (MIT, no dependencies, feature `kernel` only). FAT and
+  exFAT have no ACLs; there a plain `.part` is renamed.
+- **Written in place (Windows):** a file that another program reads without allowing its replacement, that the user may
+  not delete, in a folder where the user may not create files, on a drive without hard links or with a path over 260
+  characters. The new contents first go to a file in the user's temp folder that no other program can open and that
+  Windows deletes when it is closed, also after a kill. A rename that fails, e.g. because the same file was saved a
+  moment ago, is not tried again either: the finished `.part` is then copied into the old file.
+  The space is reserved before the first old byte is overwritten, so a full disk changes nothing. A crash or a lost
+  network drive during this last copy leaves the old file half written, and the new contents have to be saved again.
+  If the other program does not allow writing either, saving is an error, the old file stays and nothing is left over.
+- **Unix:** a rename; the `.part` is created with the mode of the old file. Nothing is written in place, so saving is an
+  error in a folder where the user may not create files, even if the file itself is writable.
+- **Not kept:** the owner (it becomes the user who writes; on Unix also the group, so a mode like 0640 then holds for the
+  main group of that user), other hard links (they keep the old contents), ACLs and extended attributes on Unix. A
+  symlink to a missing file is replaced by the file.
+- **After a crash** or a kill the `.part` stays, with the rights of the file it was meant for; nothing but "Export all
+  runs" clears it, for `.cdf` files in its folder. If only the power fails, the file in the temp folder can stay too. A
+  kill while Windows copies the rights can leave two files: an empty `.part` with the rights of the folder, and a second
+  name of the old file (another `.part` or `<name>~RF….TMP`, which also stays if `ReplaceFileW` itself stops halfway).
+  Both can be deleted, but not edited: the second name is the old file itself.
+- Two programs that write the same file at once: one of them wins with its whole file; the other may get an error.
+- **Not tested:** folders that OneDrive syncs, FAT and exFAT drives, and network drives of other systems.
 
 ## Component panel and spectrum comparison
 
@@ -834,7 +948,7 @@ one mass axis, normalised with `spectrum::normalize` ([algorithms.md](reverse-en
 §7g). `crates/md-app/src/detail.rs` draws the right panel of the selected component and the mode picker
 above the spectrum plot: found only, split (library mirrored below) and difference (found minus library).
 A click on an ion in the peak list or on the spectrum sets the SIC to that mass. The compared library hit is
-the assigned one, else the best. "Copy both" and "Save both as CSV…" export both spectra and their difference.
+the assigned one, else the best. "Both as CSV" copies or saves both spectra and their difference.
 `Run` keeps the `Peak` list of the analysis so the panel can read S/N, quality and sharpness.
 
 ## Biomarker statistics and PCA
@@ -856,13 +970,20 @@ tested against R 4.5.2 (`scripts/r/stats_reference.R`, relative 1e-9). Details:
 ## Mass isotopomer distributions (MID)
 
 `md_core::mid` follows the old MID wizard (algorithms.md §7g). `mid_library` keeps the library substances
-with fragments (sum formula per ion range) and makes every fragment ion a quant ion; the app scans the
-chosen runs against it like a batch, with the rescan filling fragment ions that were not deconvoluted,
-and `determine` turns the integrals into MIDs. Uncorrected and reference correction give one MID per
+with fragments (sum formula per ion range) and makes every fragment ion a quant ion. The whole flow is one
+call, `run_mid_study(&MidStudy, progress, cancel) -> MidStudyResult` (`mid/study.rs`), over `run_study`: it scans the
+chosen runs against that library like a batch, with the rescan filling fragment ions that were not deconvoluted,
+looks the RT shift reference up in the MID library (its index there differs from the whole library), and
+`determine` turns the integrals of the labelled and the unlabelled runs into MIDs, following one
+`Correction { method, tracer, table }`. A run that could not be read is an error and, in the per-run methods, an
+empty column at its place. The result is the `MidReport` with the file errors; the window adds the job, the
+translation and the display. Uncorrected and reference correction give one MID per
 fragment over the labelled (and unlabelled) runs; library spectrum and sum formula give one per run.
 Substances are solved in parallel (rayon); `examples/perf.rs` times 1 000 substances × 200 runs. The batch
 window's "Export MIDs (FRAG)" writes the old export of the `FRAG` feature, e.g. `(174/8)(261/5)`, from the
-shown table (`mid::frag_export`). The worker also computes the mean and standard error of the labelled
+shown table (`mid::frag_export`). In these 3.3 text formats a tab or line break in a name becomes a space
+(`csv::one_line`). They are the one exception to the formula guard of `csv.rs`, also when saved as `mids.csv`: scripts
+made for 3.3 read them and would see a leading `'` as part of the name, so a name that starts with `=` stays as it is. The worker also computes the mean and standard error of the labelled
 runs (`mid::group_stat`, per-run methods) and the old result window's text exports (`Mids::run_text`,
 `stats_text`, `group_text`, numbers in Qt's `%g` via `mid::qt_g`); the window shows them as table
 columns and bar plots and saves or copies the texts. ‹ › move a run column and ▲ ▼ a substance with its
@@ -913,6 +1034,23 @@ field under its old key (`LS_RI_DIFF=10`, ranges as `73:75;147:148`, `PEAK_DETEC
 not know are written back unchanged. `language` is `en` or `de` (S8), saved only once the user picks a
 language other than the system's; without it the app follows the system language.
 
+Every value is checked at start: a bad value keeps its default, and each field `GcmsSettings::validate`
+names falls back (`sanitized`, in md-core) to its default until the settings pass; the Settings window then opens with
+the message. `persist::guard` reads `app.ron` before eframe does: a good file is copied to `app.ron.bak`, a damaged one is
+replaced by that copy (without one it becomes the backup and the defaults are used). A library that is missing at start (a drive not mounted) is not opened but kept.
+Paths are saved absolute; a recent run that is clicked leaves the list until it loads again.
+
+First start (no `app.ron`): the old 3.3 settings are imported once and the Settings window says so. Sources:
+`HKCU\Software\TU-Braunschweig\MetaboliteDetector` in the registry on Windows, else
+`$XDG_CONFIG_HOME` or `~/.config` + `/TU-Braunschweig/MetaboliteDetector.conf` (Qt INI: quoting,
+`\xHH`/`\0` escapes; `LS_RESOLUTION` is a `@Variant` float, type 135, big-endian; Qt on Windows writes ints as
+`REG_DWORD` and that value as `REG_BINARY` UTF-16). A saved value wins over the default (`LS_RI_DIFF` 10 over
+20). `AN_BP_HEIGHT` and `MASS_FILTER` are read as `AN_MIN_HEIGHT_BP` and `LS_MASS_FILTER` (Inferred: same
+meaning and default); non-empty old range lists are not decoded. `rc_lib_file`, `rc_lib_nist_file` and
+`rc_open_file` become the libraries and the first recent run, `[GUI] size` the window size; other
+`[Algorithm]` keys (`baseline_correction`, `rc_*`) are kept for later versions, `LS_CUTOFF` and
+`[GUI] axes_label`/`peak_label` are read, the `[GUI]` window state blobs are not.
+
 ## UI language
 
 S8, #257. `md-app/src/lang.rs`: every UI text is an English/German pair at its call site, `lang::t` for
@@ -935,7 +1073,7 @@ Stored texts (#341): a note, an error or the RI source that is shown later is a 
 `Msg::new(|| ...)` (or `msg!`, `tf!` as a `Msg`) runs its text once per language and keeps both; the language is
 picked when it is drawn (`&*msg`), so a switch changes texts already on screen. `md-core` texts and file names
 enter through `Msg::from(String)`, the German side through `errors::text`. Jobs build a `Msg` too, so the language
-of the worker thread does not matter (`jobs::poll_job` returns `Result<T, Msg>`). egui_plot hides a curve by its
+of the worker thread does not matter (`Job::poll` returns `Result<T, Msg>`). egui_plot hides a curve by its
 id, which is its name unless set: a curve with a translated name needs a fixed `.id(...)` when its plot has a legend.
 
 ## Guided mode
@@ -949,23 +1087,6 @@ MID) in its own window: "Step x of n", Back, Next (once the step's input is ther
 the window". Each step draws a building block of the expert window (`Calibration::contents`, `Batch::runs_row`,
 `MidWindow::settings`, …) on the same state, so the flow ends in that window with its values set. Every
 string of the module is in `guided::text` for the translation (S8).
-
-Every value is checked at start: a bad value keeps its default, and each field `GcmsSettings::validate`
-names falls back (`sanitized`, in md-core) to its default until the settings pass. Then, or when eframe could not parse `app.ron` (our
-key is missing from an existing file), the file is copied to `app.ron.<unix s>.bak` and the Settings window
-opens with the message. A library that is missing at start (a drive not mounted) is not opened but kept.
-Paths are saved absolute; a recent run that is clicked leaves the list until it loads again.
-
-First start (no `app.ron`): the old 3.3 settings are imported once and the Settings window says so. Sources:
-`HKCU\Software\TU-Braunschweig\MetaboliteDetector` (through `reg query`) on Windows, else
-`$XDG_CONFIG_HOME` or `~/.config` + `/TU-Braunschweig/MetaboliteDetector.conf` (Qt INI: quoting,
-`\xHH`/`\0` escapes; `LS_RESOLUTION` is a `@Variant` float, type 135, big-endian; Qt on Windows writes ints as
-`REG_DWORD` and that value as `REG_BINARY` UTF-16). A saved value wins over the default (`LS_RI_DIFF` 10 over
-20). `AN_BP_HEIGHT` and `MASS_FILTER` are read as `AN_MIN_HEIGHT_BP` and `LS_MASS_FILTER` (Inferred: same
-meaning and default); non-empty old range lists are not decoded. `rc_lib_file`, `rc_lib_nist_file` and
-`rc_open_file` become the libraries and the first recent run, `[GUI] size` the window size; other
-`[Algorithm]` keys (`baseline_correction`, `rc_*`) are kept for later versions, `LS_CUTOFF` and
-`[GUI] axes_label`/`peak_label` are read, the `[GUI]` window state blobs are not.
 
 ## Updates
 
@@ -985,7 +1106,7 @@ so md-cli beside it is replaced too: saved to a fresh temp dir; a hidden PowerSh
 environment variables) waits for the app to exit, runs the setup with `/SILENT /CURRENTUSER /NORESTART`, removes the
 temp dir and starts the exe again. The setup exists from 0.2.4 on, so older versions are not offered there. In
 `%ProgramFiles%\MetaboliteDetector` (MSI with `ALLUSERS=1`, setup with `/ALLUSERS`) the app only points to the setup.
-Versions up to 0.2.3 look for `MetaboliteDetector-<version>-windows-x64.msi`, so 0.2.4 is published with the MSI as well.
+Versions up to 0.2.3 look for `MetaboliteDetector-<version>-windows-x64.msi`, so every release still contains the MSI.
 The setup (`packaging/windows.iss`) removes an MSI installation before it copies its files, unless one of them is in use:
 then it fails and the previous version stays. Without administrator rights it leaves an installation for all users alone
 and offers to start itself again with `/ALLUSERS`.
@@ -1009,13 +1130,15 @@ tests run instead of skipping.
 
 `.github/workflows/ci.yml` runs for every non-draft PR and every push to `main`, with no paths filter, because the required
 checks must report on every PR. Ubuntu runs `cargo fmt --check`, Clippy (warnings fail), the tests through `cargo llvm-cov` and the
-Sonar scan, so Linux builds once for both; Windows only runs the tests, since no code is platform-specific. PRs without changes to
+Sonar scan, so Linux builds once for both; Windows only runs the tests: little code is platform-specific
+(`cfg(windows)` in md-core's `atomic.rs`, in md-app's `persist.rs`, `update.rs`, `menu.rs` and `build.rs` and in md-cli), and Clippy does not see it. PRs without changes to
 `crates/`, the Cargo files, the toolchain, `sonar-project.properties` or the workflow skip the build and only run the Sonar scan;
 `main` always builds. CI builds without debug info. The summary job `CI` fails unless both OS jobs succeeded; it is the required CI
 result for `main`. It does not fetch the example data, so those tests skip themselves;
 run them locally. Only `main` saves the cargo cache; PRs restore it. The cache key
 follows `rust-toolchain.toml` and `Cargo.lock`, not the toolchains a runner image happens to preinstall
-(CI uninstalls those before restoring the cache).
+(CI uninstalls those before restoring the cache). `.github/workflows/codeql.yml` skips drafts too. `release.yml` keeps its own
+cache per pull request, because its release build shares nothing with CI's.
 
 ## Compatibility goals
 

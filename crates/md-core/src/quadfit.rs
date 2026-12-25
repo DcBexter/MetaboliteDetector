@@ -399,7 +399,7 @@ mod tests {
     /// Every case must match while `x² < 2^53`; beyond, `x * x` and glibc `pow` may round apart
     /// (counted only, see `quadratic`).
     #[test]
-    #[ignore]
+    #[ignore = "needs local cases in MD_QUADFIT_CASES"]
     fn matches_the_old_fit_bit_for_bit() {
         let path = std::env::var("MD_QUADFIT_CASES").expect("MD_QUADFIT_CASES");
         let (n, bad, large_x) = replay(&std::fs::read_to_string(path).unwrap());

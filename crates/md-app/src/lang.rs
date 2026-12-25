@@ -140,8 +140,8 @@ pub fn switch(ui: &mut egui::Ui) {
     let mut lang = get();
     ui.horizontal(|ui| {
         ui.label(t("Language", "Sprache"));
-        ui.radio_value(&mut lang, Lang::En, "English");
-        ui.radio_value(&mut lang, Lang::De, "Deutsch");
+        crate::style::radio_value(ui, &mut lang, Lang::En, "English");
+        crate::style::radio_value(ui, &mut lang, Lang::De, "Deutsch");
     })
     .response
     .on_hover_text(t(

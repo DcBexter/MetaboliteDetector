@@ -275,8 +275,15 @@ fn opacity(c: Color32) -> f32 {
     f32::from(c.a()) / 255.0
 }
 
+/// `s` as XML text. Control characters go: XML 1.0 has no way to write them, not even escaped, so one
+/// in a substance name would make the whole file unreadable.
 fn xml(s: &str) -> String {
-    s.replace('&', "&amp;")
+    let forbidden = |c: char| match c {
+        '\t' | '\n' | '\r' => false,
+        c => c.is_ascii_control() || matches!(c, '\u{fffe}' | '\u{ffff}'),
+    };
+    s.replace(forbidden, "")
+        .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
@@ -652,6 +659,12 @@ mod tests {
         assert!(s.contains("stroke=\"#ff0000\""));
         assert!(s.contains("m/z (a) &lt;b&gt; µ"));
         assert!(s.contains("viewBox=\"0 0 200.0 100.0\""));
+    }
+
+    #[test]
+    fn xml_drops_what_xml_cannot_hold() {
+        assert_eq!(xml("a\u{1}b\u{0}\u{b}c\u{ffff} <\td>"), "abc &lt;\td&gt;");
+        assert_eq!(xml("Säure (β) ≥ 1"), "Säure (β) ≥ 1");
     }
 
     #[test]

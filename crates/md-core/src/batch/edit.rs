@@ -46,7 +46,7 @@ pub enum Act {
 }
 
 impl Edits {
-    pub fn cols(&self, n: usize) -> Vec<usize> {
+    pub(crate) fn cols(&self, n: usize) -> Vec<usize> {
         self.cols.clone().unwrap_or_else(|| (0..n).collect())
     }
 
@@ -120,14 +120,9 @@ impl Table {
     }
 
     /// The table without the substances whose library index is in `compounds`.
-    pub fn without_rows(&self, compounds: &[usize]) -> Table {
-        Table {
-            rows: (self.rows.iter())
-                .filter(|r| !compounds.contains(&r.compound))
-                .cloned()
-                .collect(),
-            ..self.clone()
-        }
+    pub fn without_rows(mut self, compounds: &[usize]) -> Table {
+        self.rows.retain(|r| !compounds.contains(&r.compound));
+        self
     }
 
     /// Sum of the values in each column; a missing value counts as 0 (the old "total sample

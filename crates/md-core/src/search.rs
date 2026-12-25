@@ -158,22 +158,12 @@ impl PreparedLibrary {
             fragment_filter: false,
         };
         for c in library {
-            lib.push_with(c, s, ri);
+            lib.push(c, s, ri);
         }
         lib
     }
 
-    /// Appends one entry, scaled like the others (the entry gets the next index).
-    pub fn push(&mut self, c: &LibraryCompound, s: &SearchSettings) {
-        self.push_with(c, s, |c| c.spectrum.ri);
-    }
-
-    fn push_with(
-        &mut self,
-        c: &LibraryCompound,
-        s: &SearchSettings,
-        ri: fn(&LibraryCompound) -> f64,
-    ) {
+    fn push(&mut self, c: &LibraryCompound, s: &SearchSettings, ri: fn(&LibraryCompound) -> f64) {
         // shortcut: rounds to nominal mass and sums, because the old getBinnedCentroidCompound is not
         // decoded (§5.9) and components are unit-mass; high-resolution search needs the old binning.
         let mut peaks: Vec<(u32, f64)> = c
@@ -222,12 +212,8 @@ impl PreparedLibrary {
         self
     }
 
-    pub fn len(&self) -> usize {
+    fn len(&self) -> usize {
         self.norms.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.norms.is_empty()
     }
 }
 
@@ -249,7 +235,7 @@ pub struct LibraryHit {
 }
 
 /// Old `calculateRISimScore`.
-pub fn ri_score(ri1: f64, ri2: f64, sigma: f64) -> f64 {
+pub(crate) fn ri_score(ri1: f64, ri2: f64, sigma: f64) -> f64 {
     let d = ri1 - ri2;
     if d.abs() > 3.0 * sigma {
         0.0
@@ -385,7 +371,10 @@ pub fn map_compounds_to_library(
 /// The assignment step of `map_compounds_to_library` on precomputed hits (`hits[c]` best first):
 /// one library compound of `lib_len` per component, best overall scores first. Each list must be sorted by
 /// overall descending, then compound ascending, as `library_hits` returns it.
-pub fn assign_best_first(hits: &[Vec<LibraryHit>], lib_len: usize) -> Vec<Option<LibraryHit>> {
+pub(crate) fn assign_best_first(
+    hits: &[Vec<LibraryHit>],
+    lib_len: usize,
+) -> Vec<Option<LibraryHit>> {
     // Taking pairs in descending score equals the old loop, which picks the best free pair each round.
     // Ties go to the lower library index, then the lower component index (old: pointer order).
     // Every list is already in that order, so a heap over each component's current best pair replaces

@@ -6,7 +6,7 @@ use md_core::centroid::{CentroidSettings, ExportKind, reduce};
 use md_core::job::Cancel;
 use rust_bausteine::look::menu_button;
 
-use crate::lang::{Msg, t, tf};
+use crate::lang::{Msg, msg, t, tf};
 use crate::layout::ToolWindow;
 use crate::shortcuts::{Action, REPO};
 use crate::{App, Job};
@@ -115,14 +115,9 @@ impl App {
             && let Some(dir) = crate::update::config_path()
                 .and_then(|p| p.parent().map(std::path::Path::to_path_buf))
         {
-            // Opening fails quietly if the folder does not exist yet; make it first.
-            let _ = std::fs::create_dir_all(&dir);
             // open_url would start the web browser on a file: address on Windows.
-            if cfg!(windows) {
-                let _ = std::process::Command::new("explorer").arg(&dir).spawn();
-            } else {
-                ui.ctx()
-                    .open_url(egui::OpenUrl::new_tab(dir.to_string_lossy()));
+            if let Some(url) = self.open_folder(&dir) {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
             }
         }
         ui.separator();
@@ -139,6 +134,27 @@ impl App {
         {
             self.about_open = true;
         }
+    }
+
+    /// Makes the folder if it does not exist yet and opens it; what fails shows in the status bar.
+    /// Returns the address where egui has to open it instead (not on Windows).
+    fn open_folder(&mut self, dir: &std::path::Path) -> Option<String> {
+        let done = std::fs::create_dir_all(dir).and_then(|()| match cfg!(windows) {
+            true => (std::process::Command::new(crate::update::windows_dir().join("explorer.exe"))
+                .arg(dir)
+                .spawn())
+            .map(|_| ()),
+            false => Ok(()),
+        });
+        if let Err(e) = done {
+            let dir = dir.display();
+            self.error = Some(msg!(
+                "The folder {dir} could not be opened: {e}",
+                "Der Ordner {dir} konnte nicht geöffnet werden: {e}"
+            ));
+            return None;
+        }
+        (!cfg!(windows)).then(|| dir.to_string_lossy().into_owned())
     }
 
     pub fn about_window(&mut self, ctx: &egui::Context) {
@@ -314,7 +330,7 @@ impl App {
         if ui
             .button(t("Library editor…", "Bibliothekseditor…"))
             .on_hover_text(t(
-                "Create or change a library: compounds, RI, quantification ions",
+                "Create or change a library: substances, RI, quantification ions",
                 "Eine Bibliothek anlegen oder ändern: Substanzen, RI, Quantifizierungsionen",
             ))
             .clicked()
@@ -426,7 +442,10 @@ impl App {
                     false,
                 ),
                 (
-                    t("Mass isotopomer distributions…", "Isotopomere (MID)…"),
+                    t(
+                        "Mass isotopomer distributions (MID)…",
+                        "Isotopomerverteilungen (MID)…",
+                    ),
                     t(
                         "Labelling experiments: isotopomer distributions of the library's fragments across runs",
                         "Markierungsexperimente: Isotopomerverteilungen der Fragmente der Bibliothek über Läufe",
@@ -508,6 +527,18 @@ fn export_run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file where the folder should be: the status bar says so instead of nothing happening.
+    #[test]
+    fn a_folder_that_cannot_be_opened_is_an_error() {
+        let file = std::env::temp_dir().join(format!("md-no-folder-{}", std::process::id()));
+        std::fs::write(&file, "").unwrap();
+        let mut app = App::default();
+        assert!(app.open_folder(&file).is_none());
+        std::fs::remove_file(&file).ok();
+        let error = app.error.as_deref().expect("no error shown");
+        assert!(error.contains("could not be opened"), "{error}");
+    }
 
     #[test]
     fn a_cancelled_export_writes_no_file() {

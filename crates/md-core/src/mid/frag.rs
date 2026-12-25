@@ -3,19 +3,23 @@
 //! by first ion and number of ions, and the export lists their uncorrected isotopomer shares per run.
 
 use std::fmt::Write;
+use std::sync::LazyLock;
 
+use rayon::prelude::*;
 use regex::Regex;
 
 use super::{MAX_FRAGMENT_IONS, qt_g};
 use crate::batch::{Found, RunResult};
+use crate::csv::one_line;
 use crate::library::LibraryCompound;
 
 /// `(174/8)(261/5)` → `[(174, 8), (261, 5)]`: (first ion, number of ions), sorted by ion; repeated
 /// ions come latest first, as in the old `QMultiMap`. Empty when nothing parses. Fragments of more
 /// than [`MAX_FRAGMENT_IONS`] ions are dropped; the old program would loop over all of them.
-pub fn parse_fragments(text: &str) -> Vec<(u32, u32)> {
-    let re = Regex::new(r"\((\d+)/(\d+)\)").expect("valid pattern");
-    let mut out: Vec<(u32, u32)> = (re.captures_iter(text))
+pub(crate) fn parse_fragments(text: &str) -> Vec<(u32, u32)> {
+    static FRAGMENT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\((\d+)/(\d+)\)").expect("valid pattern"));
+    let mut out: Vec<(u32, u32)> = (FRAGMENT.captures_iter(text))
         // Old `QString::toInt`: up to i32::MAX, so `ion + size` cannot overflow a u32.
         .filter_map(|c| {
             let n = |i: usize| c[i].parse::<i32>().ok().map(|v| v as u32);
@@ -37,14 +41,21 @@ pub struct FragExport {
     pub errors: Vec<String>,
 }
 
+/// The `FRAG` text of a substance, if it has one.
+fn frag(c: &LibraryCompound) -> Option<&String> {
+    c.features.get("FRAG").filter(|v| !v.is_empty())
+}
+
 /// Writes the three tables of the old export for `compounds` (library substance and its index in
 /// `Found::compound`, in table order): retention times in minutes (-1 where a run lacks the
-/// substance), total ion counts of each fragment, and each ion's share of its fragment's total.
+/// substance), total ion counts of each fragment, and each ion's share of its fragment's total. A tab or
+/// line break in a name, which would shift the columns, becomes a space. No formula guard as in
+/// [`crate::csv`]: this is the tab-separated format of 3.3, whose readers would take the `'` for a part of the name.
 pub fn frag_export(runs: &[RunResult], compounds: &[(usize, &LibraryCompound)]) -> FragExport {
     let names: Vec<String> = (runs.iter())
         .map(|r| {
             let name = r.path.file_name().unwrap_or_default().to_string_lossy();
-            name.strip_suffix(".bin").unwrap_or(&name).to_owned()
+            one_line(name.strip_suffix(".bin").unwrap_or(&name))
         })
         .collect();
     let n = compounds.iter().map(|c| c.0 + 1).max().unwrap_or(0);
@@ -54,7 +65,6 @@ pub fn frag_export(runs: &[RunResult], compounds: &[(usize, &LibraryCompound)]) 
         f.and_then(|f| f.ions.iter().find(|p| p.mass == m))
             .map_or(0.0, |p| p.integral)
     };
-    let frag = |c: &LibraryCompound| c.features.get("FRAG").filter(|v| !v.is_empty()).cloned();
     let mut out = FragExport::default();
     let csv = &mut out.csv;
 
@@ -62,7 +72,7 @@ pub fn frag_export(runs: &[RunResult], compounds: &[(usize, &LibraryCompound)]) 
     names.iter().for_each(|n| _ = write!(csv, "{n}\t"));
     csv.push('\n');
     for &(i, c) in compounds.iter().filter(|(_, c)| frag(c).is_some()) {
-        csv.push_str(&c.name);
+        csv.push_str(&one_line(&c.name));
         for f in found(i) {
             _ = write!(csv, "\t{}", qt_g(f.map_or(-1.0, |f| f.rt_s / 60.0)));
         }
@@ -77,22 +87,23 @@ pub fn frag_export(runs: &[RunResult], compounds: &[(usize, &LibraryCompound)]) 
     for &(i, c) in compounds {
         let Some(text) = frag(c) else {
             out.warnings.push(format!(
-                "Warning: No fragment (FRAG) defined for compound {}",
+                "Warning: No fragment (FRAG) defined for substance {}",
                 c.name
             ));
             totals.push(Vec::new());
             continue;
         };
-        let parsed = parse_fragments(&text);
+        let parsed = parse_fragments(text);
         if parsed.is_empty() {
             out.errors.push(format!(
                 "Error: Can not parse \"{text}\". SYNTAX(e.g): (174/8)(261/5)"
             ));
         }
         let hits = found(i);
+        let name = one_line(&c.name);
         let mut mine = Vec::new();
         for (ion, size) in parsed {
-            _ = write!(csv, "{}_{ion}", c.name);
+            _ = write!(csv, "{name}_{ion}");
             let sums: Vec<f64> = (hits.iter())
                 .map(|f| (ion..ion + size).map(|m| integral(*f, m)).sum())
                 .collect();
@@ -106,12 +117,14 @@ pub fn frag_export(runs: &[RunResult], compounds: &[(usize, &LibraryCompound)]) 
     csv.push_str("\nMass Isotopomer Abundances\nIon");
     names.iter().for_each(|n| _ = write!(csv, "\t{n}"));
     csv.push('\n');
-    for (&(i, c), sums) in compounds.iter().zip(&totals) {
-        let Some(text) = frag(c) else { continue };
-        let hits = found(i);
-        for ((ion, size), sums) in parse_fragments(&text).into_iter().zip(sums) {
+    // One line per ion of every fragment: by far the largest table, so each substance is a task of its own.
+    let shares = |(&(i, c), sums): (&(usize, &LibraryCompound), &Vec<Vec<f64>>)| {
+        let mut csv = String::new();
+        let Some(text) = frag(c) else { return csv };
+        let (hits, name) = (found(i), one_line(&c.name));
+        for ((ion, size), sums) in parse_fragments(text).into_iter().zip(sums) {
             for m in ion..ion + size {
-                _ = write!(csv, "{}_{m} (M{})", c.name, m - ion);
+                _ = write!(csv, "{name}_{m} (M{})", m - ion);
                 for (f, total) in hits.iter().zip(sums) {
                     _ = write!(csv, "\t{}", qt_g(integral(*f, m) / total));
                 }
@@ -119,7 +132,10 @@ pub fn frag_export(runs: &[RunResult], compounds: &[(usize, &LibraryCompound)]) 
             }
             csv.push('\n');
         }
-    }
+        csv
+    };
+    let shares: Vec<String> = compounds.par_iter().zip(&totals).map(shares).collect();
+    csv.extend(shares);
     out
 }
 
@@ -185,8 +201,13 @@ mod tests {
         );
         assert_eq!(
             e.warnings,
-            ["Warning: No fragment (FRAG) defined for compound Gly"]
+            ["Warning: No fragment (FRAG) defined for substance Gly"]
         );
         assert!(e.errors.is_empty());
+
+        // A name cannot shift the columns or start a line of its own.
+        ala.name = "A\tl\na".into();
+        let odd = frag_export(&runs, &[(0, &ala), (1, &gly)]).csv;
+        assert_eq!(odd, e.csv.replace("Ala", "A l a"));
     }
 }

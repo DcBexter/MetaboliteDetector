@@ -84,9 +84,7 @@ pub fn button(ui: &mut egui::Ui, area: Area, stem: &str) {
 /// if it took all the height, the button would make the window grow in every frame.
 pub fn with_button(ui: &mut egui::Ui, stem: &str, plot: impl FnOnce(&mut egui::Ui)) {
     let top = ui.cursor().min;
-    let s = ui.spacing();
-    let text = ui.text_style_height(&egui::TextStyle::Button) + 2.0 * s.button_padding.y;
-    let below = s.item_spacing.y + text.max(s.interact_size.y);
+    let below = ui.spacing().item_spacing.y + crate::layout::button_height(ui);
     ui.scope(|ui| {
         ui.set_max_height(ui.available_height() - below);
         plot(ui);
