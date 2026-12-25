@@ -227,22 +227,29 @@ another 0.1 to 0.2 GiB on 10 large runs but opened them slower (one run each). M
 the limit still pays: 20 large runs 1.9 s / 4.9 GiB without it, 1.8 s / 3.7 GiB with it (medians of 7); 150 small ones do not notice.
 
 Real runs (TargetSearchData, 4 400 scans, ~745 000 points, 6 MB `.cdf`): read + TIC 13–25 ms per
-file before #571 (about 4 ms since); all 15 runs in 0.27 s; ion traces + peak detection 4–8 ms per file, 630–950 peaks in 236 traces;
+file and all 15 runs in 0.27 s before #571 (about 4 ms and 0.06 s since); ion traces + peak detection 4–8 ms per file, 630–950 peaks in 236 traces;
 with deconvolution 5–10 ms per file, 13–20 components of 15–21 ions
 (`cargo test --release -p md-core --test example_data -- --nocapture`).
 The app opens all 15 as an overlay in 0.06–0.21 s (one loader thread per file, up to 1 GiB of files at a time; status bar shows the time).
 
 #571, one pass per record variable instead of a seek per value (the reader in [NetCDF import](#netcdf-import)).
-Old and new `md-core` alternating at high priority on a busy machine, minimum / median; 11 pairs of `md-cli` on the 15 real
-runs with the library `library.txt` (same tables), 7 pairs of `examples/perf.rs` (18 M points):
+Old and new alternating at high priority on a busy machine, minimum / median; 11 pairs of `md-cli` on the 15 real runs with
+the library `library.txt` (same tables; measured near the end of #571 against main, `31ab306`), 7 pairs of `examples/perf.rs` (18 M points):
 
 | Operation | before | after |
 |---|---|---|
-| `md-cli`, 15 runs, 4 in parallel | 160 / 204 ms, 84 MiB peak | 98 / 136 ms, 61 MiB peak |
-| `md-cli --untargeted --rescan`, same runs | 682 / 938 ms, 94 MiB peak | 588 / 632 ms, 64 MiB peak |
+| `md-cli`, 15 runs, 4 in parallel | 171 / 214 ms, 87 MiB peak | 102 / 140 ms, 61 MiB peak |
+| `md-cli --untargeted --rescan`, same runs | 722 / 789 ms, 89 MiB peak | 575 / 626 ms, 62 MiB peak |
 | Reading the 15 runs one after the other, best of 9 each | 298 ms | 58 ms |
 | `perf.rs`, read `.cdf`, points as records (vendor files) | 454 / 495 ms | 89 / 148 ms |
 | `perf.rs`, read `.cdf`, one block per variable (our export) | 89 / 118 ms | 70 / 110 ms |
+
+In the same session as `md-cli`, "Export MIDs (FRAG)" takes 0.36 s instead of 1.81 s (median of 9, 1 000 substances × 200 runs);
+peak detection, deconvolution and the start of the app did not change beyond the noise.
+
+Scrolling lists (`layout::rows`, median of 5 alternating runs against `b424d11`, per frame, at rest, with Tab and with the focus
+in the list): 300 runs in the run list take 0.4 ms instead of 2.0 to 2.2 ms. The substances of the library editor take about as
+long as before, 0.4 ms for 5 000, 3 ms for 50 000 and 13 to 16 ms for 250 000, because the filter looks at every name.
 
 ## NetCDF import
 
@@ -494,15 +501,12 @@ Conscious deviations:
   which makes the old 0.01 m/z tolerance and its double-match quirk (§5.3) irrelevant. Negative intensities
   and masses below 0.5 are dropped.
 - **Hits need a score above zero.** The old search keeps pairs with score 0 and may even assign them; here they are
-  no hits. The cutoff is applied during the search; the app searches with 0 like the old GUI. A higher cutoff
+  no hits. The cutoff is applied during the search; the app uses `LS_CUTOFF` (#399), the old GUI 0. A higher cutoff
   yields the same assignments above it, because the greedy assignment takes pairs in descending score.
 - **Ties are deterministic**: lower library index, then lower component index (old: pointer order).
 - The Wave score variants are not ported (§5.9). `LS_USE_SCALED_LIB` is only stored: 3.3 reads it nowhere either (§4b.4).
   `LS_IDENTIFICATION_ALGORITHM` is not ported either: the old app never writes it, so only algorithm 0 (the
   ported one) runs there (file-formats.md §5).
-- **Settings are not kept between sessions.** The old app stores the NIST path (`rc_lib_nist_file`) and the
-  `SQL_*` values with QSettings; the rewrite keeps no app preferences yet, so the NIST library is opened per
-  session and the two values hold until the app closes (loading an old settings file keeps them).
 
 ## Batch quantification
 
@@ -1127,7 +1131,7 @@ tests run instead of skipping.
 `.github/workflows/ci.yml` runs for every non-draft PR and every push to `main`, with no paths filter, because the required
 checks must report on every PR. Ubuntu runs `cargo fmt --check`, Clippy (warnings fail), the tests through `cargo llvm-cov` and the
 Sonar scan, so Linux builds once for both; Windows only runs the tests: little code is platform-specific
-(`cfg(windows)` in md-app's `persist.rs`, `update.rs`, `menu.rs` and `build.rs` and in md-cli), and Clippy does not see it. PRs without changes to
+(`cfg(windows)` in md-core's `atomic.rs`, in md-app's `persist.rs`, `update.rs`, `menu.rs` and `build.rs` and in md-cli), and Clippy does not see it. PRs without changes to
 `crates/`, the Cargo files, the toolchain, `sonar-project.properties` or the workflow skip the build and only run the Sonar scan;
 `main` always builds. CI builds without debug info. The summary job `CI` fails unless both OS jobs succeeded; it is the required CI
 result for `main`. It does not fetch the example data, so those tests skip themselves;

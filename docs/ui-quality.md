@@ -13,7 +13,7 @@ This test needs the example data (`example-data/fetch.*`) and a GPU. It writes `
   window at 800 × 600 (also with TIC + SIC, settings and batch) and at 150 % scaling, 15-run overlay (also with long
   names), TIC + SIC, both menus; in dark and light: settings, calibration, batch, isotopes, library editor
   with a selected substance, run info, MID settings and results, and a batch table and statistics (group 0
-  against group 2) from made-up quantities (`Batch::finished`); loading, a file that cannot be read and the
+  against group 2, box plot, PCA) from made-up quantities (`Batch::finished`); loading, a file that cannot be read and the
   keyboard focus; the first-start mode question in dark and light, and in Guided mode
   (dark and light) the Settings window with "Advanced" closed and one step of each of the four step flows;
 - one `*.unnamed.txt` per PNG, listing the inputs a screen reader cannot name.
