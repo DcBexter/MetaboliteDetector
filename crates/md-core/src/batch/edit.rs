@@ -4,14 +4,12 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use rayon::prelude::*;
-
 use super::{RunResult, Table};
 
 /// Per run: library index of a substance -> position in `RunResult::found`, so the details behind
 /// a cell are found without searching every frame.
 pub fn hit_index(runs: &[RunResult]) -> Vec<HashMap<usize, usize>> {
-    (runs.par_iter())
+    (runs.iter())
         .map(|r| {
             r.found
                 .iter()

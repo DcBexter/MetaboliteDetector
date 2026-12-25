@@ -185,14 +185,14 @@ list it replaced needed 16 bytes per hit (about 144 MB at cutoff 0). The rest of
 Tracked in #396.
 
 #571, batch window and opening of runs (one session on 2026-12-25, 8 alternating pairs on a busy machine with 32 threads,
-medians; `b424d11` is main before). The table is bit-identical. The table, its index and its normalisation run on the UI thread;
-`examples/perf.rs` prints them for 1 000 substances × 200 runs. While a background analysis fills the rayon pool, the table waits for
-it (1 000 × 200: about 65 ms instead of 4 ms; the serial build took 37 ms then). Threads of its own instead of the pool stalled for seconds under that load.
+medians, measured at high process priority, `b424d11` is main before). The table is bit-identical. It is built on the UI thread;
+`examples/perf.rs` prints it for 1 000 substances × 200 runs. While background analyses fill the rayon pool it waits for them:
+59 ms at 1 000 × 200 (before 41 ms) and 65 ms at 5 000 × 200 (before 276 ms). Threads of its own instead of the pool stalled
+for seconds under that load. The hit index stays serial: the pool saved 5 to 30 ms once per scan, but cost more on an overloaded machine.
 
 | Operation (substances × runs) | `b424d11` | #571 |
 |---|---|---|
 | Result table, 1 000 × 200 / 5 000 × 200 / 1 000 × 1 000 | 49 / 238 / 262 ms | 3.7 / 19 / 20 ms |
-| Hit index after a scan, 5 000 × 200 | 36 ms | 6.4 ms |
 | Shown table after removing a substance, 5 000 × 200 | 45 ms | 9.9 ms |
 | Frame of the batch window, 1 000 × 200 / 1 000 × 1 000 | 7.4 / 36 ms | 2.4 / 12 ms |
 | Order of 12 000 components, unsorted (every frame) | 1.6 ms | 0.2 ms |
@@ -200,8 +200,8 @@ it (1 000 × 200: about 65 ms instead of 4 ms; the serial build took 37 ms then)
 
 The batch table lays out only the value cells on screen, plus every text that could widen its column, so widths and scrolling
 stay the same (`cells_out_of_sight_change_nothing_on_screen`); values too long for the width of their column's heading therefore gain nothing.
-With a screen reader every cell is laid out. Files are opened up to 1 GiB at a time (`loading::Gate`): 512 MiB saved up to
-another 0.2 GiB but opened large runs slower.
+With a screen reader every cell is laid out. Files are opened up to 1 GiB at a time (`loading::Gate`): 512 MiB saved
+another 0.1 to 0.2 GiB on 10 large runs but opened them slower (one run each).
 
 Real runs (TargetSearchData, 4 400 scans, ~745 000 points, 6 MB `.cdf`): read + TIC 13–25 ms per
 file; all 15 runs in 0.27 s; ion traces + peak detection 4–8 ms per file, 630–950 peaks in 236 traces;
