@@ -608,6 +608,17 @@ fn screenshots() {
     });
     h.run_steps(5);
     shots.save(&mut h, "17b-statistics-scrolled");
+    // A click on a row, whose substance the box plot shows.
+    h.drag_at(egui::pos2(800.0, 500.0));
+    h.drop_at(egui::pos2(800.0, 500.0));
+    h.run_steps(2);
+    for (tab, name) in [("Box plot", "17c-box-plot"), ("PCA", "17d-pca")] {
+        h.get_by_label(tab).click();
+        h.run_steps(3);
+        h.remove_cursor();
+        h.run_steps(2);
+        shots.save_both(&mut h, name);
+    }
     h.state_mut().statistics.open = false;
 
     // Names as labs write them, in the lists, the plot and the hit table.
