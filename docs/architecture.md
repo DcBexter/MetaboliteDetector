@@ -725,7 +725,8 @@ The golden test found three porting errors in peak detection, now fixed:
 NIST text (`.sdf`, §6.3) and NIST MSP text (`.msp`, §6.4). NIST data is licensed and never committed; the
 tests use the synthetic `tests/data/synthetic-nist.sdf`.
 Library files come from users, so reading is a trust boundary: every length is checked against the
-remaining bytes before anything is allocated, check values are verified, gzip output is capped at 1 GiB,
+remaining bytes before anything is allocated, check values are verified, gzip output is capped at 100 times
+the file size (real files: 2 to 5 times; at least 16 MiB, at most 1 GiB), the lists of a file at 2 GiB in memory,
 and errors are returned instead of panics. Versions 4 and 5 carry peaks and a model peak per compound
 (§1.6, `LibraryCompound::peaks` and `model`), version 3 adds `formulas`, version 5 `mid_sizes`. Version 2
 and 3 compounds with peak records are rejected as not supported (their layout is unknown). Strings are read

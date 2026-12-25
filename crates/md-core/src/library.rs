@@ -133,6 +133,9 @@ const MIN_COMPOUND_BYTES: usize = 36 + 56 + 24;
 // shortcut: whole library in RAM, capped so a gzip bomb cannot exhaust memory; raise it when real
 // libraries come close.
 const MAX_LBR_BYTES: u64 = 1 << 30;
+/// Memory for the lists of one file. Real lists are about as large as in the file, so [`MAX_LBR_BYTES`]
+/// comes first for them.
+const MAX_LIST_BYTES: usize = 2 << 30;
 
 /// Reads a `.lbr` file (gzip, or an already decompressed payload).
 pub fn read_lbr(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, LibraryError> {
@@ -163,18 +166,21 @@ pub fn parse_lbr(bytes: &[u8]) -> Result<Vec<LibraryCompound>, LibraryError> {
     Ok(compounds)
 }
 
+/// Unpacks a `.lbr` or `.cmp` file. The old files shrink to about a fifth; one that shrinks to less than
+/// a hundredth (deflate reaches a thousandth) is a gzip bomb.
 pub(crate) fn gunzip(bytes: &[u8]) -> Result<Vec<u8>, LibraryError> {
+    let max = (bytes.len() as u64 * 100).clamp(1 << 24, MAX_LBR_BYTES);
     let mut out = Vec::new();
     flate2::read::MultiGzDecoder::new(bytes)
-        .take(MAX_LBR_BYTES + 1)
+        .take(max + 1)
         .read_to_end(&mut out)
         .map_err(|e| LibraryError::Corrupt {
             offset: 0,
             reason: format!("gzip: {e}"),
         })?;
-    if out.len() as u64 > MAX_LBR_BYTES {
+    if out.len() as u64 > max {
         return Err(LibraryError::Unsupported(format!(
-            "libraries larger than {MAX_LBR_BYTES} bytes uncompressed"
+            "libraries larger than {max} bytes uncompressed"
         )));
     }
     Ok(out)
@@ -326,11 +332,17 @@ pub(crate) fn read_model(r: &mut Reader) -> Result<LibraryModel, LibraryError> {
 pub(crate) struct Reader<'a> {
     data: &'a [u8],
     pos: usize,
+    /// Bytes the lists may still take in memory.
+    memory: usize,
 }
 
 impl<'a> Reader<'a> {
     pub(crate) fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0 }
+        Self {
+            data,
+            pos: 0,
+            memory: MAX_LIST_BYTES,
+        }
     }
 
     pub(crate) fn remaining(&self) -> usize {
@@ -392,6 +404,14 @@ impl<'a> Reader<'a> {
     ) -> Result<Vec<T>, LibraryError> {
         let n = self.u32()? as usize;
         let n = self.count(n, min_bytes)?;
+        // An empty string takes 4 bytes in the file and 24 in memory.
+        self.memory = (n.checked_mul(size_of::<T>()))
+            .and_then(|bytes| self.memory.checked_sub(bytes))
+            .ok_or_else(|| {
+                LibraryError::Unsupported(format!(
+                    "libraries that need more than {MAX_LIST_BYTES} bytes of memory"
+                ))
+            })?;
         let mut out = Vec::with_capacity(n);
         for _ in 0..n {
             out.push(item(self)?);
@@ -1350,6 +1370,32 @@ fn unescape(s: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn gzip_bombs_are_refused() {
+        use std::io::Write as _;
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all(&vec![0; (1 << 24) + 1]).unwrap();
+        let bomb = gz.finish().unwrap();
+        assert!(bomb.len() * 100 < 1 << 24);
+        assert!(matches!(
+            parse_lbr(&bomb),
+            Err(LibraryError::Unsupported(e)) if e.contains("16777216 bytes uncompressed")
+        ));
+    }
+
+    #[test]
+    fn a_list_that_needs_too_much_memory_is_refused_first() {
+        // Two empty names: 8 bytes in the file, 48 in memory.
+        let bytes = [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let read = |memory| {
+            let mut r = Reader::new(&bytes);
+            r.memory = memory;
+            r.list(4, Reader::string)
+        };
+        assert_eq!(read(48).unwrap(), ["", ""]);
+        assert!(matches!(read(47), Err(LibraryError::Unsupported(_))));
+    }
+
     #[test]
     fn targetsearch_library_txt_opens() {
         let dir = std::env::temp_dir().join(format!("md-core-ts-{}", std::process::id()));

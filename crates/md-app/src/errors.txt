@@ -60,6 +60,7 @@ MSL line {}: {}	MSL-Zeile {}: {}
 library line {}: {}	Bibliothekszeile {}: {}
 library version {}	Bibliotheksversion {}
 libraries larger than {} bytes uncompressed	Bibliotheken über {} Bytes entpackt
+libraries that need more than {} bytes of memory	Bibliotheken, die mehr als {} Bytes Arbeitsspeicher brauchen
 libraries larger than {} bytes	Bibliotheken über {} Bytes
 compound files larger than {} bytes	Substanzdateien über {} Bytes
 compound file version {}	Version {} der Substanzdatei
