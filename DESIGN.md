@@ -176,8 +176,11 @@ from grouping, not from size jumps.
 - Default window size 1200 × 800; nothing may overlap, be cut off at the side or reach past the
   screen where nothing scrolls it back, down to 800 × 600 and at 520 px width (overlap test, #89). Rows of controls use `horizontal_wrapped`;
   the left and right areas start at most 30 % of the width wide (`layout::dock`, tool windows open
-  right of that) and scroll; wide tables scroll sideways. The spectrum's controls scroll in at most
-  40 % of its height, so the plot stays in view at 800 × 600.
+  right of that) and scroll; wide tables scroll sideways. The spectrum's controls get what a 150 px plot
+  leaves, at least 40 % of the height, and scroll by whole rows below that, so the plot stays in view at
+  800 × 600.
+- A scroll area in a window is as wide as the window (`auto_shrink([false, true])`), so its bar is at the
+  window's edge.
 
 ## Elevation & Depth
 

@@ -543,6 +543,7 @@ impl Calibration {
         let mut busy = false;
         egui::ScrollArea::vertical()
             .max_height(300.0)
+            .auto_shrink([false, true])
             .show(ui, |ui| {
                 egui::Grid::new("calibration points")
                     .striped(true)

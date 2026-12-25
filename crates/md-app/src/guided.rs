@@ -518,6 +518,7 @@ impl App {
                 // Per step, so a step does not open at the scroll offset of the one before.
                 egui::ScrollArea::vertical()
                     .id_salt(step)
+                    .auto_shrink([false, true])
                     .max_height(ctx.content_rect().height() * 0.5)
                     .show(ui, |ui| self.step_ui(ui, step));
                 ui.separator();

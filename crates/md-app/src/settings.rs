@@ -246,6 +246,7 @@ impl Settings {
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical()
                     .max_height(ui.available_height() - 60.0)
+                    .auto_shrink([false, true])
                     .show(ui, |ui| {
                         pick = self.libraries(ui, libraries);
                         ui.strong(crate::guided::text::mode());

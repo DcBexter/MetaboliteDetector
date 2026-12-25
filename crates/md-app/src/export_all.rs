@@ -205,7 +205,8 @@ impl App {
         if !e.note.is_empty() {
             ui.label(&*e.note);
         }
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        let area = egui::ScrollArea::vertical().auto_shrink([false, true]);
+        area.show(ui, |ui| {
             for line in &e.errors {
                 ui.colored_label(ui.visuals().error_fg_color, &**line);
             }

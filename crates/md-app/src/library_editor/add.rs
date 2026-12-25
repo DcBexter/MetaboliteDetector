@@ -334,6 +334,7 @@ impl LibraryEditor {
                 }
                 egui::ScrollArea::vertical()
                     .max_height(360.0)
+                    .auto_shrink([false, true])
                     .show(ui, |ui| {
                         egui::Grid::new("rt plan").striped(true).show(ui, |ui| {
                             for h in [

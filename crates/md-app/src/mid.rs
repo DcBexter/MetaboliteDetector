@@ -580,7 +580,8 @@ fn result_view(ui: &mut egui::Ui, r: &mut Done, note: &mut Msg) {
     }
     let mut mv = None;
     let n = r.mids.compounds.len();
-    egui::ScrollArea::both().show(ui, |ui| {
+    let area = egui::ScrollArea::both().auto_shrink([false, true]);
+    area.show(ui, |ui| {
         for (i, c) in r.mids.compounds.iter().enumerate() {
             let id = ui.make_persistent_id(("mid compound", c.compound));
             let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
@@ -672,6 +673,13 @@ fn cell(v: Option<f64>) -> String {
         .map_or("–".into(), |v| format!("{v:.4}"))
 }
 
+/// The mean of isotopomer `k`, a dash if no run has a share. The exports write 0 there, as 3.3 did; in
+/// the window that would read as a result.
+fn mean_cell(f: &FragmentMid, k: usize, mean: f64) -> String {
+    let any = (f.fits.iter().flatten()).any(|x| x.mids.get(k).is_some_and(|v| v.is_finite()));
+    cell(any.then_some(mean))
+}
+
 /// Header of run column `i`: its name with the path on hover, between ‹ › that move it.
 fn run_head(ui: &mut egui::Ui, (columns, paths): (&[String], &[String]), i: usize) -> Option<Move> {
     let mut mv = None;
@@ -743,7 +751,7 @@ fn fragment_grid(
                 }
             }
             if let Some((mean, se)) = stats.get(k) {
-                ui.label(cell(Some(*mean)));
+                ui.label(mean_cell(f, k, *mean));
                 ui.label(cell(Some(*se)));
             }
             ui.end_row();
@@ -920,6 +928,15 @@ mod tests {
         };
         d.refresh();
         d
+    }
+
+    #[test]
+    fn a_mean_without_any_share_is_a_dash() {
+        let mut f = done(Method::Formula, &["a", "b"]).mids.compounds[0].fragments[0].clone();
+        f.fits[0] = None;
+        assert_eq!(mean_cell(&f, 0, 0.0), "0.0000", "a run has a share");
+        f.fits[1] = None;
+        assert_eq!(mean_cell(&f, 0, 0.0), "–");
     }
 
     #[test]

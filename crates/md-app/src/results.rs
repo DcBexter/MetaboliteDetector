@@ -35,13 +35,14 @@ fn title(c: Col) -> &'static str {
     }
 }
 
-fn column(c: Col) -> Column {
+fn column(c: Col, room: f32) -> Column {
     match c {
         // The name takes the room the fixed columns leave; a longer one is cut (the row's
         // tooltip has it whole) so the scores stay in view. Not resizable: egui keeps a resizable
         // column's first width, so it would stop following the panel.
+        // At least 150 px, less only where the retention time would leave the view.
         Col::Name => Column::remainder()
-            .at_least(106.0)
+            .at_least((room - 90.0).clamp(106.0, 150.0))
             .clip(true)
             .resizable(false),
         // Each with room for the sort arrow (a column never shrinks again); right-aligned cells
@@ -411,18 +412,21 @@ fn table(
     // Scrolls sideways when the panel is narrower than the columns, as the batch table does.
     egui::ScrollArea::horizontal().show(ui, |ui| {
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+        let room = ui.available_width();
         let mut t = TableBuilder::new(ui)
             .id_salt("results table")
             .striped(true)
             .cell_margin(crate::style::TABLE_CELL_MARGIN)
             .edge_margin(false)
             .sense(egui::Sense::click())
+            // The default of 200 px would push the panel over the status bar in a low window.
+            .min_scrolled_height(60.0)
             .resizable(true);
         if let Some(row) = scroll {
             t = t.scroll_to_row(row, None);
         }
         for c in cols {
-            t = t.column(column(*c));
+            t = t.column(column(*c, room));
         }
         t.header(20.0, |mut h| {
             for c in cols {

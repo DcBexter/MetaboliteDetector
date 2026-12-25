@@ -835,3 +835,24 @@ fn tab_follows_the_window_from_the_menu_down() {
     assert_eq!(order[..4], expected, "{order:?}");
 }
 
+/// The run list grows with the runs: one that was sized for the first run showed three of fifteen.
+#[test]
+fn the_run_list_grows_with_the_runs() {
+    let mut h = harness(egui::Theme::Dark);
+    let add = |h: &mut Harness<'_, App>, i: usize| {
+        let mut run = crate::results::tests::run();
+        run.name = format!("run_{i:02}");
+        run.analysis = crate::settings::Analysis::new(h.state().settings.key());
+        h.state_mut().runs.push(run);
+    };
+    // Every row has one close button; only rows in view are drawn.
+    let shown = |h: &Harness<'_, App>| h.query_all_by_label("×").count();
+    add(&mut h, 0);
+    h.run_steps(4);
+    assert_eq!(shown(&h), 1);
+    for i in 1..15 {
+        add(&mut h, i);
+    }
+    h.run_steps(4);
+    assert!((8..15).contains(&shown(&h)), "{} rows drawn", shown(&h));
+}
