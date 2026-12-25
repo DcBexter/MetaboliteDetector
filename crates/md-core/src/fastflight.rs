@@ -129,7 +129,10 @@ fn for_each_scan(
     let index = read_index(&mut BufReader::new(open(FFC)?))?;
     let fft_file = open(FFT)?;
     // Every point takes a 3-byte word, so more points than that mean index entries share data.
-    let max_points = fft_file.metadata().map_or(0, |m| m.len() as usize / 3);
+    let fft_bytes = fft_file.metadata().map_or(0, |m| m.len());
+    let max_points = fft_bytes as usize / 3;
+    // Empty scans have no points and may share a record, but re-reading data takes time as well.
+    let mut read_bytes = 0;
     let mut fft = BufReader::new(fft_file);
     let mut points = 0;
     for scan in index {
@@ -144,6 +147,13 @@ fn for_each_scan(
                 FastFlightError::Corrupt(format!("scan at {} ms: {s}", scan.time_ms))
             }
         })?;
+        let end = (fft.stream_position()).map_err(|e| FastFlightError::Io(dir.join(FFT), e))?;
+        read_bytes += end.saturating_sub(scan.offset);
+        let shared =
+            || FastFlightError::Corrupt("the index points several scans at the same data".into());
+        if read_bytes > 2 * fft_bytes {
+            return Err(shared());
+        }
         // The old importer compared the trailer with the FFC value and refused the run.
         if f64::from(tic) != scan.tic as f64 {
             return Err(FastFlightError::Corrupt(
@@ -160,9 +170,7 @@ fn for_each_scan(
         }
         points += bins.len();
         if points > max_points {
-            return Err(FastFlightError::Corrupt(
-                "the index points several scans at the same data".into(),
-            ));
+            return Err(shared());
         }
         visit(scan.time_ms, bins, values);
     }
@@ -352,6 +360,40 @@ mod tests {
         std::fs::write(dir.join(FFC), ffc).unwrap();
         std::fs::write(dir.join(FFT), [data.clone(), data].concat()).unwrap();
         dir
+    }
+
+    #[test]
+    fn empty_scans_cannot_share_data_without_end() {
+        let dir = run_dir("shared");
+        // The time frame after the values drops them: 0 points and TIC 0, but words to read.
+        let data = words(&[
+            FRAME_MARKER,
+            0x4000 | 5,
+            1,
+            5,
+            7,
+            FRAME_MARKER,
+            0x4000 | 3,
+            1,
+            FRAME_MARKER,
+            0x8000 | 4,
+            0,
+            0,
+        ]);
+        std::fs::write(dir.join(FFT), &data).unwrap();
+        let run = |scans: i32| {
+            let mut ffc = scans.to_le_bytes().to_vec();
+            for n in 0..scans {
+                let mut e = [0u8; FFC_ENTRY];
+                e[4..8].copy_from_slice(&n.to_le_bytes());
+                ffc.extend(e);
+            }
+            std::fs::write(dir.join(FFC), ffc).unwrap();
+            bin_spectrum(&dir, &Cancel::default())
+        };
+        assert_eq!(run(2).unwrap().unwrap(), []);
+        assert!(run(3).unwrap_err().to_string().contains("same data"));
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
