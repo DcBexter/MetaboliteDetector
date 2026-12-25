@@ -420,6 +420,16 @@ mod tests {
         assert_eq!(file.values("t", |x, _| x).unwrap(), [7.0; 1000]);
         let again = file.values("m", |x, _| x).unwrap_err().to_string();
         assert_eq!(again, "damaged NetCDF file: its variables overlap");
+
+        // The same with one value per record: the file holds two such columns, not three.
+        let vars: [(&str, &[u32], u32, u32); 2] = [("t", &[0], 6, 0), ("m", &[0], 6, 0)];
+        let bytes = cdf(100, &[0], &vars, &[0; 1600]);
+        let file = File::parse(&bytes).unwrap();
+        for _ in 0..2 {
+            assert_eq!(file.values("t", |x, _| x).unwrap(), [0.0; 100]);
+        }
+        let again = file.values("m", |x, _| x).unwrap_err().to_string();
+        assert_eq!(again, "damaged NetCDF file: its variables overlap");
     }
 
     #[test]
