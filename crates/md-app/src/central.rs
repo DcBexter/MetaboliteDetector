@@ -582,9 +582,7 @@ impl App {
     fn spectrum_plot(&mut self, ui: &mut egui::Ui) {
         // The controls scroll where the window is too low for them, so the plot stays in view: they get
         // what 150 px of plot leave, at least 40 %, and only whole rows, so none looks cut off.
-        let row = ui.spacing().interact_size.y.max(
-            ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y,
-        ) + ui.spacing().item_spacing.y;
+        let row = layout::button_height(ui) + ui.spacing().item_spacing.y;
         let room = (ui.available_height() - 150.0).max(ui.available_height() * 0.4);
         let room = (room / row).floor().max(1.0) * row;
         egui::ScrollArea::both()
