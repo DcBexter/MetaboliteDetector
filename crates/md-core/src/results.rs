@@ -217,7 +217,12 @@ pub fn order(
     sort: Option<(Col, bool)>,
 ) -> Vec<usize> {
     let want = filter.to_lowercase();
-    let names: Vec<String> = rows.iter().map(|r| shown(&r.res).to_lowercase()).collect();
+    // The list asks every frame, so the names are made only for a filter or the sort by name.
+    let named = !want.is_empty() || matches!(sort, Some((Col::Name, _)));
+    let names: Vec<String> = match named {
+        true => rows.iter().map(|r| shown(&r.res).to_lowercase()).collect(),
+        false => vec![String::new(); rows.len()],
+    };
     let mut order: Vec<usize> = (0..rows.len())
         .filter(|i| want.is_empty() || names[*i].contains(&want))
         .collect();
