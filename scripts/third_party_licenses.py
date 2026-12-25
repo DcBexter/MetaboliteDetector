@@ -1,9 +1,13 @@
 """Writes the licence texts of all libraries and fonts inside the app and md-cli, for Windows and Linux.
 Run in the repository root: python scripts/third_party_licenses.py <target file>"""
+import argparse
 import json
 import pathlib
 import subprocess
-import sys
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("target_file", type=pathlib.Path)
+target_file = parser.parse_args().target_file
 
 crates, used = {}, set()
 for target in ("x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"):
@@ -47,5 +51,5 @@ sections = ["MetaboliteDetector contains the following libraries and fonts."]
 if without_file:
     sections.append("Packages without a licence file of their own:\n\n" + "\n".join(without_file))
 sections += ["\n".join(names) + "\n\n" + text for text, names in names_by_text.items()]
-pathlib.Path(sys.argv[1]).write_text(f"\n\n{separator}\n\n".join(sections) + "\n", "utf-8", newline="\n")
+target_file.write_text(f"\n\n{separator}\n\n".join(sections) + "\n", "utf-8", newline="\n")
 print(f"{len(used)} libraries, {len(names_by_text)} texts, {len(without_file)} without a licence file")
