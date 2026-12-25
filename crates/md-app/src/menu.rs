@@ -4,7 +4,7 @@ use eframe::egui;
 use md_core::andi::AndiError;
 use md_core::centroid::{CentroidSettings, ExportKind, reduce};
 use md_core::job::Cancel;
-use rust_bausteine::look::menu_button;
+use rust_bausteine::look::{menu_button, menu_check};
 
 use crate::lang::{Msg, msg, t, tf};
 use crate::layout::ToolWindow;
@@ -19,7 +19,7 @@ impl App {
                 menu_button(ui, t("Analysis", "Analyse"), |ui| self.analysis_menu(ui));
                 menu_button(ui, t("View", "Ansicht"), |ui| {
                     for (on, name, hint) in self.panels.toggles() {
-                        ui.checkbox(on, name).on_hover_text(hint);
+                        menu_check(ui, on, name, "").on_hover_text(hint);
                     }
                 });
                 menu_button(ui, t("Help", "Hilfe"), |ui| self.help_menu(ui));
