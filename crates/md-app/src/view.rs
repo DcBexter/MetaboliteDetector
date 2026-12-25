@@ -144,7 +144,7 @@ pub fn compact(v: f64, step: f64) -> String {
         unit = units.iter().rev().find(|(u, _)| *u == d * 1000.0);
     }
     let (div, suffix) = unit.copied().unwrap_or((1.0, ""));
-    let decimals = (-(step.abs() / div).log10()).ceil().clamp(0.0, 6.0) as usize;
+    let decimals = (-(step.abs() / div).log10()).ceil().clamp(0.0, 15.0) as usize;
     format!("{:.*}{suffix}", decimals, v / div)
 }
 
@@ -337,6 +337,9 @@ mod tests {
         assert_eq!(compact(1_220_000.0, 2e4), "1.22 M");
         assert_ne!(compact(1_200_000.0, 2e4), compact(1_220_000.0, 2e4));
         assert_eq!(compact(999_999.0, 1e5), "1.0 M");
+        // Also zoomed in as far as it goes.
+        assert_eq!(compact(1_200_000.1, 0.1), "1.2000001 M");
+        assert_eq!(compact(2e-7, 1e-7), "0.0000002");
     }
 
     #[test]
