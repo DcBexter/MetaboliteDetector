@@ -1628,13 +1628,21 @@ struct Body<'a> {
     d: &'a Detail<'a>,
     bv: &'a BatchView,
     totals: &'a [f64],
+    /// What the header fills of each value column.
+    heads: Vec<egui::Rect>,
+    /// The right edge of what is on screen.
+    right: f32,
+    /// The width of a digit and of the widest other character of a value.
+    glyphs: [f32; 2],
+    /// Every cell is drawn, because a screen reader gets them all.
+    all: bool,
 }
 
 impl Body<'_> {
     /// Draws one line; returns what the user clicked in it.
     fn draw(&self, row: &mut egui_extras::TableRow, line: Line) -> Option<Act> {
         match line {
-            Line::Total => total_row(row, self.totals),
+            Line::Total => self.total(row),
             Line::Substance(i) => return self.substance(row, i),
             Line::Ion(i, k) => self.ion(row, i, k),
         }
@@ -1663,15 +1671,45 @@ impl Body<'_> {
                 ui.label(text);
             });
         }
-        for (col, text) in self.bv.cells(t, i).into_iter().enumerate() {
-            row.col(|ui| {
-                let label = ui.label(text);
-                if self.v.mode == Mode::Values {
-                    label.on_hover_ui(|ui| self.d.hits_ui(ui, t, col, r.compound));
+        self.values(row, &self.bv.cells(t, i), |ui, col, text| {
+            let label = ui.label(text);
+            if self.v.mode == Mode::Values {
+                label.on_hover_ui(|ui| self.d.hits_ui(ui, t, col, r.compound));
+            }
+        });
+        act
+    }
+
+    /// The cells after "Quant ions". One out of sight stays empty, which is most of a frame when a
+    /// study has hundreds of runs; a text that could widen its column is always drawn, so the
+    /// columns are as wide as with every cell drawn.
+    fn values(
+        &self,
+        row: &mut egui_extras::TableRow,
+        texts: &[String],
+        draw: impl Fn(&mut egui::Ui, usize, &str),
+    ) {
+        let [digit, other] = self.glyphs;
+        let glyph = |c: char| if c.is_ascii_digit() { digit } else { other };
+        let always = |(col, text): (usize, &String)| {
+            let least = self.heads[col].width().max(VALUE_WIDTH);
+            // One point for rounding.
+            self.all || text.chars().map(glyph).sum::<f32>() + 1.0 > least
+        };
+        let last = texts.iter().enumerate().rposition(always);
+        for (col, text) in texts.iter().enumerate() {
+            let (cell, _) = row.col(|ui| {
+                if always((col, text)) || ui.is_rect_visible(ui.max_rect()) {
+                    draw(ui, col, text);
                 }
             });
+            // The header holds the room for the rest, unless something made this row wider.
+            let left = cell.left();
+            if left > self.right && left == self.heads[col].left() && last.is_none_or(|l| l <= col)
+            {
+                break;
+            }
         }
-        act
     }
 
     fn ion(&self, row: &mut egui_extras::TableRow, i: usize, k: usize) {
@@ -1682,19 +1720,39 @@ impl Body<'_> {
         });
         row.col(|_| {});
         row.col(|_| {});
-        for col in 0..self.t.runs.len() {
-            row.col(|ui| {
-                let v = self.d.ion(self.t, i, col, k);
-                ui.weak(v.map_or("–".into(), |v| format!("{v:.0}")));
-            });
-        }
+        let texts: Vec<String> = (0..self.t.runs.len())
+            .map(|col| self.d.ion(self.t, i, col, k))
+            .map(|v| v.map_or("–".into(), |v| format!("{v:.0}")))
+            .collect();
+        self.values(row, &texts, |ui, _, text| {
+            ui.weak(text);
+        });
+    }
+
+    fn total(&self, row: &mut egui_extras::TableRow) {
+        row.col(|_| {});
+        row.col(|ui| {
+            ui.strong(lang::t(
+                "Total sample intensity",
+                "Gesamtintensität der Probe",
+            ));
+        });
+        row.col(|_| {});
+        row.col(|_| {});
+        let texts: Vec<String> = self.totals.iter().map(|t| format!("{t:.0}")).collect();
+        self.values(row, &texts, |ui, _, text| {
+            ui.strong(text);
+        });
     }
 }
 
-/// Rows are virtualised, so only the visible ones are laid out each frame. Returns what the user
-/// clicked to change the table.
-/// shortcut: all columns are laid out per visible row; virtualise columns too if studies with
-/// thousands of runs feel slow. The total row scrolls with the rows instead of sticking.
+/// The least width of a value column.
+const VALUE_WIDTH: f32 = 70.0;
+
+/// Rows are virtualised, so only the visible ones are laid out each frame; of their value cells only
+/// those on screen ([`Body::values`]). The header has every column: its buttons take the focus in turn.
+/// Returns what the user clicked to change the table.
+/// shortcut: the total row scrolls with the rows instead of sticking.
 fn table_view(
     ui: &mut egui::Ui,
     t: &Table,
@@ -1737,13 +1795,12 @@ fn table_view(
     ));
     let (heads, lines) = (&bv.heads, &bv.lines);
     let totals = totals.filter(|_| v.mode == Mode::Values);
-    let body = Body {
-        t,
-        v,
-        d,
-        bv,
-        totals: totals.unwrap_or_default(),
-    };
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let glyphs = ["0123456789", "-–.eNainf"].map(|set| {
+        let width = |c| ui.fonts_mut(|f| f.glyph_width(&font, c));
+        set.chars().map(width).fold(0.0, f32::max)
+    });
+    let accesskit = ui.ctx().has_accesskit_node(egui::accesskit_root_id());
     let mut act = None;
     // Both bars belong to this area, so they sit at the window edges. The table's own vertical bar
     // would be at the far end of the wide table, out of sight; the header then scrolls with the rows.
@@ -1752,6 +1809,8 @@ fn table_view(
         .show(ui, |ui| {
             // Rows have a fixed height, so cells must not wrap.
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            let right = ui.clip_rect().right();
+            let mut filled = Vec::with_capacity(heads.len());
             TableBuilder::new(ui)
                 .id_salt("batch table")
                 .vscroll(false)
@@ -1761,7 +1820,7 @@ fn table_view(
                 .column(Column::exact(28.0))
                 .column(Column::auto().at_least(160.0))
                 .columns(Column::auto(), 2)
-                .columns(Column::auto().at_least(70.0), heads.len())
+                .columns(Column::auto().at_least(VALUE_WIDTH), heads.len())
                 .header(54.0, |mut h| {
                     h.col(|_| {});
                     for title in [
@@ -1774,7 +1833,7 @@ fn table_view(
                         });
                     }
                     for (j, head) in heads.iter().enumerate() {
-                        h.col(|ui| {
+                        let (cell, _) = h.col(|ui| {
                             ui.vertical(|ui| {
                                 ui.strong(title_text(&head.title));
                                 ui.label(match head.title {
@@ -1786,9 +1845,21 @@ fn table_view(
                                 }
                             });
                         });
+                        filled.push(cell);
                     }
                 })
                 .body(|rows| {
+                    let body = Body {
+                        t,
+                        v,
+                        d,
+                        bv,
+                        totals: totals.unwrap_or_default(),
+                        heads: filled,
+                        right,
+                        glyphs,
+                        all: accesskit,
+                    };
                     rows.rows(18.0, lines.len(), |mut row| {
                         let line = lines[row.index()];
                         act = body.draw(&mut row, line).or(act);
@@ -1807,23 +1878,6 @@ fn title_text(t: &Title) -> &str {
         Title::Stat(Stat::Hits) => "#",
         Title::Stat(Stat::PBlank) => lang::t("P (blank)", "P (Blindwert)"),
         Title::Anova => "P (ANOVA)",
-    }
-}
-
-fn total_row(row: &mut egui_extras::TableRow, totals: &[f64]) {
-    row.col(|_| {});
-    row.col(|ui| {
-        ui.strong(lang::t(
-            "Total sample intensity",
-            "Gesamtintensität der Probe",
-        ));
-    });
-    row.col(|_| {});
-    row.col(|_| {});
-    for t in totals {
-        row.col(|ui| {
-            ui.strong(format!("{t:.0}"));
-        });
     }
 }
 
@@ -2281,6 +2335,143 @@ mod tests {
         );
         v.mode = Mode::Times;
         assert_eq!(view::body_lines(&t, v.mode, v.ion_rows, false).len(), 1);
+    }
+
+    /// What `table_view` made of a frame.
+    struct Frame {
+        /// The corners and colours of every triangle on screen; where a glyph lies in the font
+        /// texture depends on the order of its first use.
+        drawn: Vec<Vec<(egui::Pos2, egui::Color32)>>,
+        /// How many widgets it laid out.
+        widgets: usize,
+        tooltip: bool,
+    }
+
+    /// The frames of a session that scrolls down, right and back and rests on a cell; with
+    /// AccessKit every cell is laid out.
+    fn scrolled_frames(accesskit: bool, v: &View) -> Vec<Frame> {
+        let (mut scan, _) = one_hit_scan();
+        // Values of many lengths, so the column widths change while scrolling.
+        let size = |r: usize, k: usize| match k % 40 {
+            0..20 => 4,
+            20..31 => 5 + r % 8,
+            _ => 14,
+        };
+        let found = |r: usize, k: usize| Found {
+            compound: k,
+            rt_s: 60.0 * k as f64,
+            ions: vec![md_core::batch::IonPeak {
+                mass: 73,
+                integral: 10_f64.powi(size(r, k) as i32) + (r * k) as f64,
+                quality: 0.5,
+                signal_to_noise: 10.0,
+            }],
+            ..scan.study.runs[0].found[0].clone()
+        };
+        let runs: Vec<RunResult> = (0..60)
+            .map(|r| RunResult {
+                path: format!("{r}.cdf").into(),
+                found: (0..120)
+                    .filter(|k| (r + k) % 5 > 0)
+                    .map(|k| found(r, k))
+                    .collect(),
+                ..Default::default()
+            })
+            .collect();
+        let extra = (0..120).map(|k| LibraryCompound::new(&format!("s{k}")));
+        scan.index = hit_index(&runs);
+        scan.study.runs = runs;
+        scan.study.extra = extra.collect();
+        // Ten groups by the first digit, for enough columns in the group statistics.
+        let settings = TableSettings {
+            replicates: r"\d".into(),
+            ..Default::default()
+        };
+        let lib = &scan.lib.compounds;
+        let t = table(&scan.study, lib, &settings, None).unwrap();
+        let bv = BatchView::new(&t, v.mode, v.ion_rows, v.totals, "");
+        let totals = t.total_intensities();
+        let d = Detail {
+            scan: &scan,
+            settings: &settings,
+        };
+
+        let ctx = egui::Context::default();
+        crate::style::apply(&ctx);
+        if accesskit {
+            ctx.enable_accesskit();
+        }
+        let wheel = |x: f32, y: f32| egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(x, y),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        };
+        (0..60)
+            .map(|frame| {
+                let mut input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 500.0),
+                    )),
+                    time: Some(f64::from(frame) / 8.0),
+                    ..Default::default()
+                };
+                input.events.extend(match frame {
+                    2 => Some(egui::Event::PointerMoved(egui::pos2(600.0, 300.0))),
+                    4 | 30 => Some(wheel(0.0, -500.0)),
+                    14 => Some(wheel(-1500.0, 0.0)),
+                    22 => Some(wheel(-20000.0, 0.0)),
+                    40 => Some(wheel(900.0, 300.0)),
+                    _ => None,
+                });
+                let mut out = ctx.run_ui(input, |ui| {
+                    let totals = v.totals.then_some(totals.as_slice());
+                    table_view(ui, &t, &Norm::default(), v, totals, &bv, &d);
+                });
+                out.textures_delta.clear();
+                let mut drawn = Vec::new();
+                for p in ctx.tessellate(out.shapes, 1.0) {
+                    let egui::epaint::Primitive::Mesh(mesh) = p.primitive else {
+                        panic!("only meshes")
+                    };
+                    let corner = |i: &u32| mesh.vertices[*i as usize];
+                    for t in mesh.indices.chunks(3) {
+                        let t: Vec<_> = t.iter().map(corner).map(|v| (v.pos, v.color)).collect();
+                        let area = egui::Rect::from_points(&[t[0].0, t[1].0, t[2].0]);
+                        if area.intersects(p.clip_rect) {
+                            drawn.push(t);
+                        }
+                    }
+                }
+                ctx.viewport(|v| Frame {
+                    drawn,
+                    widgets: v.prev_pass.widgets.layers().map(|(_, w)| w.len()).sum(),
+                    tooltip: (v.prev_pass.widgets.layer_ids())
+                        .any(|l| l.order == egui::Order::Tooltip),
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn cells_out_of_sight_change_nothing_on_screen() {
+        let mut views = [(); 3].map(|_| View::default());
+        (views[1].ion_rows, views[1].totals) = (true, true);
+        views[2].mode = Mode::Groups;
+        for v in &views {
+            let (all, seen) = (scrolled_frames(true, v), scrolled_frames(false, v));
+            for (i, (a, b)) in all.iter().zip(&seen).enumerate() {
+                assert!(a.drawn == b.drawn, "frame {i} differs in {:?}", v.mode);
+                assert!(b.widgets < a.widgets, "frame {i}: {}", b.widgets);
+                assert_eq!(a.tooltip, b.tooltip, "frame {i}");
+            }
+            // The session does scroll, and the cell shows its hits.
+            let steps = [3, 13, 29, 39, 59].map(|i| &all[i].drawn);
+            assert!(steps.windows(2).all(|w| w[0] != w[1]));
+            assert_eq!(all[59].tooltip, v.mode == Mode::Values);
+        }
     }
 
     #[test]
