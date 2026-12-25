@@ -44,5 +44,4 @@ gh workflow run release.yml -f veroeffentlichen=true
 `.github/workflows/release.yml` builds the portable Windows exe, the setup (`packaging/windows.iss`, Inno Setup), the MSI for
 versions up to 0.2.3 (`packaging/metabolite-detector.wxs`, WiX 6) and the Linux tar.gz, tries them and publishes them.
 Without `veroeffentlichen` it does the same without publishing.
-Afterwards the news are merged into `NEUERUNGEN.md` in the branch `neuerungen-<tag>`. Open the PR for it and merge it once the checks pass:
-`gh pr create --head neuerungen-<tag> --title "chore: Neuerungen von <tag> zusammengeführt" --body ""`.
+Afterwards a pull request merges the news into `NEUERUNGEN.md`. The GitHub App Rusty-Release-Ablauf opens it and merges it once the checks pass.
