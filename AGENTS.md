@@ -104,3 +104,7 @@ consistent. Reuse standard/native facilities before introducing dependencies.
 
 Read local CONTRIBUTING.md alongside the shared rules. Record architecture,
 build/test commands and acceptance in project docs before behavior changes.
+
+PR titles start with `feat:`, `fix:`, `perf:` or another kind, and a PR that counts for the next version brings its
+news in `neuerungen/`: [CONTRIBUTING.md](CONTRIBUTING.md#version-news-and-release). Never change the version, tags or
+`NEUERUNGEN.md` by hand. Release only when a human explicitly asks for it; approval to merge is not approval to release.

@@ -178,8 +178,13 @@ impl App {
         ));
         ui.separator();
         egui::Grid::new("about").num_columns(2).show(ui, |ui| {
-            let licences_url =
-                format!("{REPO}/releases/download/v{VERSION}/THIRD-PARTY-LICENSES.txt");
+            // A build of one's own has no release.
+            let release = if VERSION == "0.0.0" {
+                "latest/download".to_owned()
+            } else {
+                format!("download/v{VERSION}")
+            };
+            let licences_url = format!("{REPO}/releases/{release}/THIRD-PARTY-LICENSES.txt");
             for (what, text, url) in [
                 (
                     t("Developed by", "Entwickelt von"),

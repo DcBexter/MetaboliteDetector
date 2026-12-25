@@ -29,7 +29,12 @@ const PROGRAM: Program = Program {
     licence: "",
     licences: "",
     repo: REPO,
-    version: env!("CARGO_PKG_VERSION"),
+    // Nothing is newer than 0.0.0, a build of one's own.
+    version: if cfg!(test) {
+        "1.0.0"
+    } else {
+        env!("CARGO_PKG_VERSION")
+    },
     exe: if PUBLISHED {
         "MetaboliteDetector-{version}-windows-x64-portable.exe"
     } else {
@@ -260,8 +265,10 @@ impl Updater {
     /// Knows a newer version; `open` shows the window about it.
     #[cfg(test)]
     pub fn demo(open: bool) -> Self {
-        let notes = include_str!("../../../CHANGELOG.md").split("\n## ").nth(1);
-        let notes = notes.and_then(|n| n.split_once('\n')).unwrap().1;
+        let all = include_str!("../../../NEUERUNGEN.md");
+        let newest = all.split("## New in ").nth(1).unwrap();
+        let notes = newest.split("\n## ").next().unwrap();
+        let notes = notes.split_once('\n').unwrap().1;
         let mut updater = Self::default();
         updater.settings.found = "99.0.0".into();
         updater.settings.notes = format!("## New in 99.0.0\n{notes}");
