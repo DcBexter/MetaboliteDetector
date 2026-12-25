@@ -369,29 +369,30 @@ fn manual_groups_row(
             let height = crate::layout::button_height(ui);
             let area =
                 (egui::ScrollArea::vertical().id_salt("manual groups list")).max_height(200.0);
-            crate::layout::rows(area, ui, height, paths.len(), |ui, rows| {
-                for path in &paths[rows] {
-                    let name = path.file_name().unwrap_or_default().to_string_lossy();
-                    let key = path_key(path);
-                    let mut text = manual.get(&key).cloned().unwrap_or_default();
-                    ui.horizontal(|ui| {
-                        let label = ui.label(name.as_ref());
-                        let edit = crate::style::line_edit(&mut text)
-                            .desired_width(100.0)
-                            .hint_text(hint_text(
-                                table.get(&run_key(&name)),
-                                has_pattern,
-                                !table.is_empty(),
-                            ));
-                        if ui.add(edit).labelled_by(label.id).changed() {
-                            if text.trim().is_empty() {
-                                manual.remove(&key);
-                            } else {
-                                manual.insert(key, text);
-                            }
+            crate::layout::rows(area, ui, height, paths.len(), |ui, row| {
+                let path = &paths[row];
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let key = path_key(path);
+                let mut text = manual.get(&key).cloned().unwrap_or_default();
+                ui.horizontal(|ui| {
+                    let edit = crate::style::line_edit(&mut text)
+                        .desired_width(100.0)
+                        .hint_text(hint_text(
+                            table.get(&run_key(&name)),
+                            has_pattern,
+                            !table.is_empty(),
+                        ));
+                    let edit = ui.add(edit);
+                    // After the field, so a long name does not push it out of the window.
+                    let label = (ui.label(name.as_ref())).on_hover_text(path.display().to_string());
+                    if edit.labelled_by(label.id).changed() {
+                        if text.trim().is_empty() {
+                            manual.remove(&key);
+                        } else {
+                            manual.insert(key, text);
                         }
-                    });
-                }
+                    }
+                });
             });
         });
     ui.end_row();
@@ -2411,21 +2412,43 @@ mod tests {
             .collect()
     }
 
-    /// Each run has its group field within reach of a screen reader, also those out of view.
+    /// Each run has its group field in reach, also those out of view for a screen reader and those with a
+    /// name longer than the window is wide.
     #[test]
     fn every_run_has_its_group_field() {
         use egui_kittest::kittest::{Queryable, by};
-        let paths: Vec<PathBuf> = (0..40).map(|i| format!("run_{i:02}.cdf").into()).collect();
-        let mut manual = SampleGroups::default();
-        let mut h = egui_kittest::Harness::builder()
-            .with_context_setup(crate::style::apply)
-            .build_ui(|ui| {
-                manual_groups_row(ui, &mut manual, &SampleGroups::default(), false, &paths);
-            });
-        h.get_by_label("0 of 40 runs set").click();
-        h.run();
-        let fields = by().role(egui::accesskit::Role::TextInput);
-        assert_eq!(h.get_all(fields).count(), 40);
+        let long = |i: usize| "long name ".repeat(i % 3 * 20);
+        let paths: Vec<PathBuf> = (0..40)
+            .map(|i| format!("run_{i:02}_{}.cdf", long(i)).into())
+            .collect();
+        for zoom in [1.0, 1.5] {
+            let mut manual = SampleGroups::default();
+            let mut h = egui_kittest::Harness::builder()
+                .with_pixels_per_point(zoom)
+                .with_size(egui::vec2(600.0, 500.0) / zoom)
+                .with_context_setup(crate::style::apply)
+                .build_ui(|ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        egui::Grid::new("settings").show(ui, |ui| {
+                            manual_groups_row(
+                                ui,
+                                &mut manual,
+                                &SampleGroups::default(),
+                                false,
+                                &paths,
+                            );
+                        });
+                    });
+                });
+            h.get_by_label("0 of 40 runs set").click();
+            h.run();
+            for path in &paths {
+                let name = path.to_str().unwrap();
+                let field = by().role(egui::accesskit::Role::TextInput).label(name);
+                let right = h.get(field).rect().right();
+                assert!(right < 600.0 / zoom, "{name}: {right}");
+            }
+        }
     }
 
     #[test]

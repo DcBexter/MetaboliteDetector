@@ -377,32 +377,26 @@ impl LibraryEditor {
         ui.label(tf!("{s} of {n} substances", "{s} von {n} Substanzen"));
         let row = layout::button_height(ui);
         let area = egui::ScrollArea::vertical();
-        layout::rows(area, ui, row, shown.len(), |ui, rows| {
-            for &i in &shown[rows] {
-                let c = &self.compounds[i];
-                let mut name = egui::RichText::new(&c.name);
-                let issues = check(c);
-                if !issues.is_empty() {
-                    name = name.color(ui.visuals().warn_fg_color);
-                }
-                let r = ui.selectable_label(self.selected == Some(i), name);
-                let r = if issues.is_empty() {
-                    r
-                } else {
-                    r.on_hover_text(
-                        issues
-                            .iter()
-                            .map(ToString::to_string)
-                            .collect::<Vec<_>>()
-                            .join(
-                                "
-",
-                            ),
-                    )
-                };
-                if r.clicked() {
-                    self.select(Some(i));
-                }
+        layout::rows(area, ui, row, shown.len(), |ui, row| {
+            let i = shown[row];
+            let c = &self.compounds[i];
+            let mut name = egui::RichText::new(&c.name);
+            let issues = check(c);
+            if !issues.is_empty() {
+                name = name.color(ui.visuals().warn_fg_color);
+            }
+            let r = ui.add(egui::Button::selectable(self.selected == Some(i), name).truncate());
+            // The full name where it is cut, then what is missing.
+            let cut = (r.intrinsic_size()).is_some_and(|s| s.x > r.rect.width() + 0.5);
+            let hover: Vec<_> = (cut.then(|| c.name.clone()).into_iter())
+                .chain(issues.iter().map(ToString::to_string))
+                .collect();
+            let r = match hover.is_empty() {
+                true => r,
+                false => r.on_hover_text(hover.join("\n")),
+            };
+            if r.clicked() {
+                self.select(Some(i));
             }
         });
     }
@@ -699,6 +693,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::tests::Keys;
     use md_core::library::read_mdlib;
     use md_core::search::{PreparedLibrary, SearchSettings};
 
@@ -712,6 +707,47 @@ mod tests {
             prepared: PreparedLibrary::new(std::slice::from_ref(&c), &s),
             settings: s,
             compounds: vec![c],
+        }
+    }
+
+    /// A name longer than the list is wide is cut to its row; the tooltip and a screen reader have all
+    /// of it.
+    #[test]
+    fn a_long_name_keeps_its_row() {
+        for (width, zoom) in [(160.0, 1.0), (260.0, 1.0), (260.0, 1.5)] {
+            let names = [
+                "Alanine",
+                &"N-methyl-N-(trimethylsilyl)-".repeat(4),
+                &"x".repeat(5000),
+                "two\nlines",
+                "Valine",
+            ];
+            let mut ed = LibraryEditor {
+                compounds: names.map(LibraryCompound::new).into(),
+                ..Default::default()
+            };
+            // Nothing is missing, so the hover text is about the name only.
+            for c in &mut ed.compounds {
+                (c.spectrum.masses, c.spectrum.values) = (vec![73.0], vec![1000]);
+                (c.spectrum.rt_ms, c.spectrum.ri, c.quant_ions) = (6e5, 1100.0, vec![73.0]);
+                assert!(check(c).is_empty());
+            }
+            let mut keys = Keys::new([width, 500.0], zoom, |ui| ed.list(ui, None));
+            let tops = names.map(|n| keys.rects(n)[0].top());
+            for pair in tops.windows(2) {
+                assert!(
+                    (pair[1] - pair[0] - (tops[1] - tops[0])).abs() < 0.1,
+                    "{tops:?}"
+                );
+            }
+            for name in names {
+                let [all, seen] = keys.rects(name);
+                assert!(all.max.x <= width / zoom && all == seen, "{all:?} {seen:?}");
+            }
+            assert_eq!(
+                names[..2].iter().map(|n| keys.hover(n)).collect::<Vec<_>>(),
+                [1, 2]
+            );
         }
     }
 

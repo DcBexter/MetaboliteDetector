@@ -216,8 +216,11 @@ Small, quiet corners: 4 px on static widgets, 6 px on controls, windows and menu
 
 ### Lists and tables
 - Run list rows: visibility checkbox, colour swatch, selectable name, close button; full path on hover.
-- A scrolling list draws only the rows in view, but all of them while the keyboard focus is in it or a
-  screen reader listens, and scrolls to the row with the focus (`layout::rows`).
+- A scrolling list draws only the rows in view and those around the one with the keyboard focus, and
+  scrolls to that one, so Tab walks through all of them from where the list stands. A screen reader gets
+  every row of a list up to 1000 long (`layout::rows`).
+- Rows have one height: a name that does not fit is cut (full name on hover) or scrolls sideways. A field
+  in a row stands before the name, so a long file name does not push it out of the window.
 - Component list: a virtualised `TableBuilder` with sortable headers; a click or ↑/↓ selects a row,
   and the selection scrolls into view.
 - Tables: striped `Grid`, `strong` header row, numbers with fixed decimals.

@@ -194,20 +194,24 @@ pub fn button_height(ui: &egui::Ui) -> f32 {
     button.max(s.interact_size.y)
 }
 
-/// A scrolling list of `count` rows of `height` (without the spacing) that draws only those in view, but
-/// all while Tab moves the focus, a row has it or a screen reader listens: a row that is not drawn
-/// cannot be reached, and it loses the focus. A row that gets the focus scrolls into view.
-/// Tables (`egui_extras`) do not do this: every cell of theirs takes the focus.
+/// The longest list a screen reader gets in full. Every row in its tree costs time in every frame: these
+/// take 4 ms as substances and some 12 ms as runs, which leaves 60 frames a second. Of a longer list it
+/// gets the rows that are drawn.
+const READER_ROWS: usize = 1000;
+
+/// A scrolling list of `count` rows of `height` (without the spacing) that draws only those in view, the
+/// one with the keyboard focus, which would lose it otherwise, and the two beside that one: there Tab
+/// and Shift+Tab go next. The control that gets the focus scrolls into view, so the focus walks through
+/// the whole list. Tables (`egui_extras`) do not do this: every cell of theirs takes the focus.
 pub fn rows(
     area: egui::ScrollArea,
     ui: &mut egui::Ui,
     height: f32,
     count: usize,
-    add: impl FnOnce(&mut egui::Ui, std::ops::Range<usize>),
+    mut add: impl FnMut(&mut egui::Ui, usize),
 ) {
     let pitch = height + ui.spacing().item_spacing.y;
-    let tab = ui.input(|i| i.key_pressed(egui::Key::Tab));
-    let reader = ui.ctx().has_accesskit_node(egui::accesskit_root_id());
+    let reader = count <= READER_ROWS && ui.ctx().has_accesskit_node(egui::accesskit_root_id());
     // The focused control if it is drawn already in this pass.
     let focus = |ui: &egui::Ui| {
         let id = ui.memory(|m| m.focused())?;
@@ -215,42 +219,39 @@ pub fn rows(
         rect.map(|r| (id, r))
     };
     area.show_viewport(ui, |ui, view| {
-        let state = ui.scope_id().with("focus in rows");
-        // Whether to draw every row, and the control in them that had the focus.
-        let (all, before): (bool, Option<egui::Id>) =
-            ui.data(|d| d.get_temp(state)).unwrap_or_default();
         ui.set_height((pitch * count as f32 - ui.spacing().item_spacing.y).max(0.0));
-        let fit = (view.height() / pitch).ceil() as usize + 1;
-        let start = ((view.min.y / pitch) as usize).min(count.saturating_sub(fit));
-        let shown = match tab || all || reader {
+        let list = ui.max_rect();
+        let id = ui.scope_id().with("rows");
+        let shown = match reader {
             true => 0..count,
-            false => start..count.min(start + fit),
+            false => (view.min.y / pitch) as usize..count.min((view.max.y / pitch).ceil() as usize),
         };
-        let mut rect = ui.max_rect();
-        rect.min.y += shown.start as f32 * pitch;
-        rect.max.y = rect.min.y + shown.len() as f32 * pitch;
+        // The control in the list that had the focus, and its row.
+        let had: Option<(egui::Id, usize)> = ui.data(|d| d.get_temp(id)).flatten();
+        let near = had.map_or(0..0, |(_, row)| row.saturating_sub(1)..count.min(row + 2));
         let elsewhere = focus(ui).is_some();
-        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-            // The same ids whether or not the rows above are drawn.
-            ui.skip_ahead_auto_ids(shown.start);
-            let n = shown.len() as f32;
-            add(ui, shown);
-            // A wrong height would move the rows as soon as all of them are drawn.
-            let height = ui.min_rect().height() + ui.spacing().item_spacing.y;
-            debug_assert!(
-                (height / n - pitch).abs() < 0.1 || n == 0.0,
-                "{height} for {n} rows of {pitch}"
-            );
-        });
-        let inside = focus(ui).filter(|_| !elsewhere);
-        if let Some((id, rect)) = inside
-            && before != Some(id)
+        // From top to bottom, the order of Tab.
+        for row in (near.clone().filter(|r| *r < shown.start))
+            .chain(shown.clone())
+            .chain(near.filter(|r| *r >= shown.end))
         {
-            ui.scroll_to_rect(rect, None);
+            let top = list.top() + row as f32 * pitch;
+            let rect = egui::Rect::from_x_y_ranges(list.x_range(), top..=top + height);
+            // The same ids whichever rows are drawn.
+            let row_ui = egui::UiBuilder::new().max_rect(rect).scope_id(id.with(row));
+            let drawn = ui.scope_builder(row_ui, |ui| add(ui, row)).response.rect;
+            debug_assert!(
+                drawn.height() < height + 0.5,
+                "{drawn:?}, not {height} high"
+            );
         }
-        // Shift+Tab moves the focus only in the next frame, so that one draws every row, too.
-        let next = (tab || inside.is_some(), inside.map(|i| i.0));
-        ui.data_mut(|d| d.insert_temp(state, next));
+        let has = focus(ui).filter(|_| !elsewhere).map(|(id, rect)| {
+            if had.is_none_or(|h| h.0 != id) {
+                ui.scroll_to_rect(rect, None);
+            }
+            (id, ((rect.center().y - list.top()) / pitch) as usize)
+        });
+        ui.data_mut(|d| d.insert_temp(id, has));
     });
 }
 
@@ -287,7 +288,7 @@ impl ToolWindow for egui::Window<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use crate::*;
     use egui::accesskit::NodeId;
     use std::collections::{HashMap, HashSet};
@@ -581,6 +582,254 @@ mod tests {
                 .flatten()
                 .collect()
         })
+    }
+
+    /// Keyboard, mouse wheel and screen reader on what `draw` draws, in a window of its own.
+    pub struct Keys<'a> {
+        pub ctx: egui::Context,
+        size: egui::Vec2,
+        zoom: f32,
+        time: f64,
+        draw: Box<dyn FnMut(&mut egui::Ui) + 'a>,
+        /// The labels a screen reader gets.
+        pub read: HashSet<String>,
+        names: HashMap<NodeId, String>,
+    }
+
+    impl<'a> Keys<'a> {
+        /// `size` in pixels. With a screen reader, which also tells the names of the controls.
+        pub fn new(size: [f32; 2], zoom: f32, draw: impl FnMut(&mut egui::Ui) + 'a) -> Self {
+            let ctx = egui::Context::default();
+            style::apply(&ctx);
+            ctx.enable_accesskit();
+            let mut keys = Self {
+                ctx,
+                size: egui::Vec2::from(size) / zoom,
+                zoom,
+                time: 0.0,
+                draw: Box::new(draw),
+                read: HashSet::new(),
+                names: HashMap::new(),
+            };
+            keys.frames(vec![]);
+            keys
+        }
+
+        /// A frame with `events` and some more, until the list has scrolled.
+        fn frames(&mut self, mut events: Vec<egui::Event>) {
+            for _ in 0..6 {
+                self.time += 0.1;
+                let mut input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
+                    time: Some(self.time),
+                    events: std::mem::take(&mut events),
+                    ..Default::default()
+                };
+                (input.viewports.entry(egui::ViewportId::ROOT).or_default())
+                    .native_pixels_per_point = Some(self.zoom);
+                let mut out = self.ctx.run_ui(input, &mut self.draw);
+                out.textures_delta.clear();
+                let update = out.platform_output.accesskit_update;
+                self.names = (update.into_iter().flat_map(|u| u.nodes))
+                    .filter_map(|(id, n)| Some((id, n.label().or(n.value())?.to_owned())))
+                    .collect();
+                self.read = self.names.values().cloned().collect();
+            }
+        }
+
+        fn focused(&self) -> Option<String> {
+            let id = self.ctx.memory(|m| m.focused())?;
+            Some((self.names.get(&id.accesskit_id()).cloned()).unwrap_or_default())
+        }
+
+        /// The control or text with this name, all of it and what of it is in view.
+        pub fn rects(&self, name: &str) -> [egui::Rect; 2] {
+            let named = |id: egui::Id| {
+                self.names
+                    .get(&id.accesskit_id())
+                    .is_some_and(|n| n == name)
+            };
+            let found = self.ctx.viewport(|v| {
+                (v.prev_pass.widgets.layers().flat_map(|(_, ws)| ws))
+                    .find(|w| named(w.id))
+                    .map(|w| [w.rect, w.interact_rect])
+            });
+            found.unwrap_or_else(|| panic!("{name} is not drawn"))
+        }
+
+        /// Moves the mouse to the control and returns how often its name is shown then.
+        pub fn hover(&mut self, name: &str) -> usize {
+            let at = self.rects(name)[1].center();
+            self.frames(vec![egui::Event::PointerMoved(at)]);
+            self.frames(vec![]);
+            self.names.values().filter(|n| n.contains(name)).count()
+        }
+
+        fn wheel(&mut self, y: f32) {
+            self.frames(vec![
+                egui::Event::PointerMoved(egui::pos2(20.0, self.size.y / 2.0)),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, y),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Wheel,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]);
+        }
+
+        /// The controls `n` Tabs come to, each of which is in view then.
+        pub fn tab(&mut self, n: usize, modifiers: egui::Modifiers) -> Vec<String> {
+            let press = |pressed| egui::Event::Key {
+                key: egui::Key::Tab,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            };
+            (0..n)
+                .map(|i| {
+                    self.frames(vec![press(true), press(false)]);
+                    let name = self.focused();
+                    let name = name.unwrap_or_else(|| panic!("no focus after {i} tabs"));
+                    let id = self.ctx.memory(|m| m.focused()).unwrap();
+                    let w = (self.ctx).viewport(|v| v.prev_pass.widgets.get(id).copied());
+                    let (all, seen) = w.map(|w| (w.rect, w.interact_rect)).expect("drawn");
+                    let hidden = all.height() - seen.height();
+                    assert!(hidden < 1.0, "tab {i}, {name}: {seen:?} of {all:?}");
+                    name
+                })
+                .collect()
+        }
+    }
+
+    const TAB: egui::Modifiers = egui::Modifiers::NONE;
+    const BACK: egui::Modifiers = egui::Modifiers::SHIFT;
+
+    /// Runs `test` on a list of `count` rows between two other buttons. A row has two buttons, "3a" and
+    /// "3b"; some ten rows fit. The other argument has the rows of the last frame.
+    fn with_list(count: usize, test: impl FnOnce(Keys, &std::cell::RefCell<Vec<usize>>)) {
+        let drawn = std::cell::RefCell::new(Vec::new());
+        let [before, after] = ["before", "after"];
+        let keys = Keys::new([300.0, 300.0], 1.0, |ui| {
+            drawn.borrow_mut().clear();
+            let _ = ui.button(before);
+            let area = egui::ScrollArea::vertical().max_height(220.0);
+            let height = layout::button_height(ui);
+            layout::rows(area, ui, height, count, |ui, row| {
+                drawn.borrow_mut().push(row);
+                ui.horizontal(|ui| ["a", "b"].map(|x| ui.button(format!("{row}{x}"))));
+            });
+            let _ = ui.button(after);
+        });
+        test(keys, &drawn);
+    }
+
+    /// The buttons of `rows`, in the order of Tab.
+    fn buttons(rows: std::ops::Range<usize>) -> Vec<String> {
+        rows.flat_map(|r| [format!("{r}a"), format!("{r}b")])
+            .collect()
+    }
+
+    /// Longer than a screen reader gets in full, so only the rows that are needed are drawn.
+    const LONG: usize = layout::READER_ROWS + 1;
+
+    #[test]
+    fn tab_walks_through_a_list() {
+        with_list(40, |mut keys, _| {
+            let all = [vec!["before".into()], buttons(0..40), vec!["after".into()]].concat();
+            assert_eq!(keys.tab(82, TAB), all);
+            let mut back = keys.tab(81, BACK);
+            back.reverse();
+            assert_eq!(back, all[..81]);
+        });
+    }
+
+    #[test]
+    fn a_long_list_draws_few_rows() {
+        for count in [LONG, 250_000] {
+            with_list(count, |mut keys, drawn| {
+                let most = drawn.borrow().len();
+                assert!((9..13).contains(&most), "{most} rows");
+                assert_eq!(keys.tab(61, TAB)[1..], buttons(0..30));
+                assert!(drawn.borrow().len() <= most + 2, "{drawn:?}");
+                // To the last row, where the one with the focus is far off.
+                keys.wheel(-1e7);
+                assert_eq!(drawn.borrow()[..3], [28, 29, 30]);
+                assert_eq!(drawn.borrow().last(), Some(&(count - 1)));
+                assert!(drawn.borrow().len() <= most + 3, "{drawn:?}");
+            });
+        }
+    }
+
+    /// Tab starts where the user has scrolled to, from above as from below.
+    #[test]
+    fn tab_enters_a_scrolled_list_where_it_is() {
+        with_list(LONG, |mut keys, drawn| {
+            keys.wheel(-1000.0);
+            let there = drawn.borrow().clone();
+            let first = there[0];
+            assert!(first > 30, "{there:?}");
+            // The focus on a control outside does not move the list.
+            assert_eq!(keys.tab(1, TAB), ["before"]);
+            assert_eq!(*drawn.borrow(), there);
+            assert_eq!(keys.tab(4, TAB), buttons(first..first + 2));
+            let mut back = keys.tab(9, BACK);
+            back.reverse();
+            assert_eq!(back, buttons(first - 3..first + 2)[..9]);
+        });
+        with_list(LONG, |mut keys, drawn| {
+            assert_eq!(keys.tab(1, BACK), ["after"]);
+            keys.wheel(-1000.0);
+            let last = *drawn.borrow().last().unwrap();
+            assert!((40..70).contains(&last), "{drawn:?}");
+            let mut back = keys.tab(6, BACK);
+            back.reverse();
+            assert_eq!(back, buttons(last - 2..last + 1));
+            assert_eq!(keys.tab(9, TAB), buttons(last - 2..last + 3)[1..]);
+        });
+    }
+
+    /// The focus stays with its row while the list scrolls away from it, and goes on from there.
+    #[test]
+    fn a_row_keeps_the_focus_out_of_view() {
+        with_list(LONG, |mut keys, drawn| {
+            keys.tab(6, TAB);
+            keys.wheel(-1000.0);
+            assert_eq!(keys.focused().as_deref(), Some("2a"));
+            assert_eq!(drawn.borrow()[..3], [1, 2, 3]);
+            assert!(drawn.borrow()[3] > 30, "scrolled back: {drawn:?}");
+            assert_eq!(keys.tab(3, TAB), ["2b", "3a", "3b"]);
+            keys.wheel(-1000.0);
+            assert_eq!(keys.tab(3, BACK), ["3a", "2b", "2a"]);
+        });
+        with_list(LONG, |mut keys, drawn| {
+            keys.wheel(-3e4);
+            keys.tab(2, BACK);
+            let last = LONG - 1;
+            assert_eq!(keys.focused(), Some(format!("{last}b")));
+            keys.wheel(3e4);
+            assert_eq!(drawn.borrow()[0], 0);
+            assert_eq!(drawn.borrow().iter().rev().take(2).min(), Some(&(last - 1)));
+            let mut back = keys.tab(3, BACK);
+            back.reverse();
+            assert_eq!(back, buttons(last - 1..last + 1)[..3]);
+        });
+    }
+
+    #[test]
+    fn a_screen_reader_gets_a_list_of_usual_length_in_full() {
+        let read = |count, rows| {
+            with_list(count, |keys, drawn| {
+                assert_eq!(drawn.borrow().len(), rows, "of {count}");
+                let there = buttons(0..count)
+                    .into_iter()
+                    .filter(|b| keys.read.contains(b));
+                assert_eq!(there.count(), 2 * rows, "of {count}");
+            });
+        };
+        read(layout::READER_ROWS, layout::READER_ROWS);
+        read(LONG, 10);
     }
 
     #[test]
