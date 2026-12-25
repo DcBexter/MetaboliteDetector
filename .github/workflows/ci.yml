@@ -47,7 +47,7 @@ jobs:
           title=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .title) # the current one, also when run again
           # The merged news after a release (rust-aufraeumen.yml): that branch, and nothing but the news.
           case $GITHUB_HEAD_REF in neuerungen-v*)
-            git diff --name-only HEAD^1 HEAD | grep -qvE '^(NEUERUNGEN\.md$|neuerungen/)' || BOT=--bot ;;
+            git diff --quiet HEAD^1 HEAD -- . ':!NEUERUNGEN.md' ':!neuerungen/' && BOT=--bot ;;
           esac
           python3 .gemeinsam/ablauf/version.py pruefen "$title" HEAD^1 ${BOT:+"$BOT"}
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
@@ -64,7 +64,7 @@ jobs:
     timeout-minutes: 30
     env:
       # The Sonar scan is skipped until the repo secret exists and Automatic Analysis is off (see CONTRIBUTING.md).
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      HAS_SONAR_TOKEN: ${{ secrets.SONAR_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,7 +122,9 @@ jobs:
           cargo llvm-cov --workspace --lcov --output-path lcov.info
       # Also runs without a build, so the required Sonar check reports on PRs without Rust changes.
       - uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0
-        if: runner.os == 'Linux' && env.SONAR_TOKEN != ''
+        if: runner.os == 'Linux' && env.HAS_SONAR_TOKEN == 'true'
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }} # only here: build scripts, tests and other actions do not see it
   # The one required result for main: a fixed name, and it reports even when the matrix fails or is cancelled.
   ci:
     name: CI
