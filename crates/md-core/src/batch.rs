@@ -32,6 +32,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use crate::job::{Cancel, Progress};
 
+use rayon::prelude::*;
 use regex::Regex;
 
 use crate::Chromatogram;
@@ -718,16 +719,22 @@ fn compound_of<'a>(
     lib.get(i).unwrap_or_else(|| &extra[i - lib.len()])
 }
 
-/// Library compound → its hit in each run.
-fn hits_by_compound<'a>(runs: &[&'a RunResult]) -> BTreeMap<usize, Vec<Option<&'a Found>>> {
-    let mut hits: BTreeMap<usize, Vec<Option<&Found>>> = BTreeMap::new();
+/// Library compound → its hit in each run, by compound index.
+fn hits_by_compound<'a>(runs: &[&'a RunResult]) -> Vec<(usize, Vec<Option<&'a Found>>)> {
+    let found = runs.iter().flat_map(|r| &r.found);
+    let compounds = found.map(|f| f.compound + 1).max().unwrap_or(0);
+    let mut hits: Vec<Vec<Option<&Found>>> = vec![Vec::new(); compounds];
     for (col, r) in runs.iter().enumerate() {
         for f in &r.found {
-            hits.entry(f.compound)
-                .or_insert_with(|| vec![None; runs.len()])[col] = Some(f);
+            let row = &mut hits[f.compound];
+            if row.is_empty() {
+                *row = vec![None; runs.len()];
+            }
+            row[col] = Some(f);
         }
     }
-    hits
+    let hits = hits.into_iter().enumerate();
+    hits.filter(|(_, row)| !row.is_empty()).collect()
 }
 
 /// Quant ions of a substance: the library's own (manual, then automatic), else §7.2 on the
@@ -757,13 +764,10 @@ fn compound_ions(
 
 /// The cell of one run: the summed integral of the quant ions found, if enough of them pass the filters.
 fn cell(f: &Found, ions: &[u32], need: usize, s: &TableSettings) -> Option<f64> {
-    let hit: Vec<&IonPeak> = detail::quant_peaks(f, ions, s.min_sn)
-        .into_iter()
-        .flatten()
-        .collect();
-    let discrepancy = hit.iter().map(|p| p.quality).sum::<f32>() / hit.len().max(1) as f32;
-    (hit.len() >= need && discrepancy <= s.max_discrepancy)
-        .then(|| hit.iter().map(|p| p.integral).sum())
+    let hit = || detail::quant_peaks(f, ions, s.min_sn).flatten();
+    let n = hit().count();
+    let discrepancy = hit().map(|p| p.quality).sum::<f32>() / n.max(1) as f32;
+    (n >= need && discrepancy <= s.max_discrepancy).then(|| hit().map(|p| p.integral).sum())
 }
 
 /// `extra` are the unknowns `add_unknowns` pooled; their indices follow the library's. `quant`
@@ -812,7 +816,7 @@ pub fn table(
 
     let ordered: Vec<&RunResult> = cols.iter().map(|c| c.3).collect();
     let mut rows: Vec<Row> = hits_by_compound(&ordered)
-        .into_iter()
+        .into_par_iter()
         .filter_map(|(compound, found)| {
             let c = compound_of(lib, extra, compound);
             let ions = compound_ions(c, &found, q)?;
@@ -942,6 +946,20 @@ mod tests {
             quality,
             signal_to_noise: 10.0,
         }
+    }
+
+    #[test]
+    fn a_wrong_replicate_pattern_is_an_error_without_runs_and_substances() {
+        // md-cli checks the pattern this way before it scans.
+        let with = |replicates: &str| {
+            let s = TableSettings {
+                replicates: replicates.into(),
+                ..Default::default()
+            };
+            table(&StudyResult::default(), &[], &s, None)
+        };
+        assert!(with("eg(").is_err());
+        assert_eq!(with(r"eg(\d)"), Ok(Table::default()));
     }
 
     #[test]

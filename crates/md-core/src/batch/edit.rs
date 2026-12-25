@@ -4,12 +4,14 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
+use rayon::prelude::*;
+
 use super::{RunResult, Table};
 
 /// Per run: library index of a substance -> position in `RunResult::found`, so the details behind
 /// a cell are found without searching every frame.
 pub fn hit_index(runs: &[RunResult]) -> Vec<HashMap<usize, usize>> {
-    (runs.iter())
+    (runs.par_iter())
         .map(|r| {
             r.found
                 .iter()
@@ -120,14 +122,9 @@ impl Table {
     }
 
     /// The table without the substances whose library index is in `compounds`.
-    pub fn without_rows(&self, compounds: &[usize]) -> Table {
-        Table {
-            rows: (self.rows.iter())
-                .filter(|r| !compounds.contains(&r.compound))
-                .cloned()
-                .collect(),
-            ..self.clone()
-        }
+    pub fn without_rows(mut self, compounds: &[usize]) -> Table {
+        self.rows.retain(|r| !compounds.contains(&r.compound));
+        self
     }
 
     /// Sum of the values in each column; a missing value counts as 0 (the old "total sample
