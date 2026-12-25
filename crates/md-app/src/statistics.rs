@@ -641,6 +641,8 @@ fn scores_plot(ui: &mut egui::Ui, t: &Table, p: &Pca, pc: [usize; 2]) {
             groups.push(&t.groups[*c]);
         }
     }
+    // The hues of the groups are too light to read as text on white; the points have them.
+    let text_color = ui.visuals().text_color();
     layout::plot("pca scores")
         .legend(Legend::default())
         .data_aspect(1.0)
@@ -658,7 +660,7 @@ fn scores_plot(ui: &mut egui::Ui, t: &Table, p: &Pca, pc: [usize; 2]) {
                         .color(color(gi)),
                 );
                 for i in mine {
-                    let text = egui::RichText::new(&t.runs[p.samples[i]]).color(color(gi));
+                    let text = egui::RichText::new(&t.runs[p.samples[i]]).color(text_color);
                     plot.text(Text::new("", at(i).into(), text).anchor(egui::Align2::LEFT_BOTTOM));
                 }
             }
