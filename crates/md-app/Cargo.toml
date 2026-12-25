@@ -17,13 +17,9 @@ rust-bausteine.workspace = true
 serde_json.workspace = true
 # The system language for the UI default (S8); already in the tree through winit.
 sys-locale.workspace = true
-# eframe without its defaults leaves out those of winit too: the title bar under GNOME on Wayland
-winit = "0.30"
 
 # PowerShell -EncodedCommand for the setup helper of an update; already in the tree through ureq.
 [target.'cfg(windows)'.dependencies]
-eframe = { version = "0.38.1", default-features = false, features = ["wgpu_no_default_features"] }
-wgpu = { version = "30", default-features = false, features = ["dx12"] }
 base64.workspace = true
 # The folder the setup registered, to tell an installed program from a portable one.
 windows-registry.workspace = true
