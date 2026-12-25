@@ -157,6 +157,20 @@ mod tests {
         r
     }
 
+    /// The texts have as many lines and tabs as with plain names (a tab would shift the columns).
+    #[test]
+    fn tabs_and_line_breaks_in_names_become_spaces() {
+        for method in [Method::Library, Method::Uncorrected] {
+            let plain = report(method, &["a b", "c"]);
+            let mut odd = report(method, &["a\tb", "c"]);
+            odd.lib[0].name = "Ala\r\nnine".into();
+            odd.refresh();
+            let same = |text: &str| text.replace("Alanine", "Ala  nine");
+            assert_eq!(odd.text, same(&plain.text));
+            assert_eq!(odd.stats_text, plain.stats_text.as_deref().map(same));
+        }
+    }
+
     /// The statistics as bit patterns, so a change in the last bit shows.
     fn bits(s: &[Vec<Vec<(f64, f64)>>]) -> Vec<Vec<Vec<(u64, u64)>>> {
         (s.iter())

@@ -4,7 +4,8 @@
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use super::{BOM, Table, text_cell};
+use super::{BOM, Table};
+use crate::csv::text_cell;
 use crate::stats::{Summary, anova, group_values, student, summary};
 
 /// Where the group statistics of a results CSV go: `results.csv` → `results.groupstats.csv`.

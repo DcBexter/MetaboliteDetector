@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use super::{
     BOM, Found, IonPeak, QuantSettings, RunResult, Table, TableSettings, path_key, run_key,
-    text_cell,
 };
+use crate::csv::text_cell;
 use crate::library::LibraryCompound;
 
 /// The largest peak of each of `ions` in `f` that has at least `min_sn`; a duplicate peak (§4.5)
@@ -316,7 +316,7 @@ mod tests {
             .unwrap();
         let text = String::from_utf8(out).unwrap();
         assert!(text.starts_with("\u{feff}Setting,Value\nQUANT_ION_NUMBER,3\n"));
-        assert!(text.contains("\nQUANT_EXCL_IONS,73-75;147-147\n"));
+        assert!(text.contains("\nQUANT_EXCL_IONS,\"73-75;147-147\"\n"));
         assert!(text.contains("\nREPLICATE_PATTERN,(\\w+)_\\d\n"));
         assert!(text.ends_with("\nNORMALISATION,total signal\n"));
     }

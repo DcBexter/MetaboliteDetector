@@ -1,20 +1,18 @@
-//! CSV output of plotted series (chromatogram and spectrum export). Values are written with Rust's
+//! The text rules every table export shares (quoting, formula guard, names in tab-separated files) and
+//! the CSV of plotted series (chromatogram and spectrum export). Values are written with Rust's
 //! shortest round-trip formatting, so a file holds exactly the numbers the plots show.
 
 use std::io::{self, Write};
 
 /// Writes `header` and then one row per index of the equally long `columns`.
 pub fn write_columns(out: &mut impl Write, header: &[&str], columns: &[&[f64]]) -> io::Result<()> {
-    let names: Vec<String> = header.iter().map(|h| quote(h)).collect();
+    let names: Vec<String> = header.iter().map(|h| text_cell(h)).collect();
     write_rows(out, &names, columns, ',')
 }
 
 /// The same table tab-separated, as spreadsheets paste it; tabs and line breaks in names become spaces.
 pub fn write_tsv(out: &mut impl Write, header: &[&str], columns: &[&[f64]]) -> io::Result<()> {
-    let names: Vec<String> = header
-        .iter()
-        .map(|h| h.replace(['\t', '\n', '\r'], " "))
-        .collect();
+    let names: Vec<String> = header.iter().map(|h| one_line(h)).collect();
     write_rows(out, &names, columns, '\t')
 }
 
@@ -94,26 +92,44 @@ pub fn to_excel_de(csv: &str, text_cols: usize) -> String {
     out
 }
 
-/// `to_excel_de` applied to a file in place.
-pub fn excel_de_file(path: &std::path::Path, text_cols: usize) -> io::Result<()> {
-    std::fs::write(
-        path,
-        to_excel_de(&std::fs::read_to_string(path)?, text_cols),
-    )
+/// A text cell of a CSV; numbers do not go through here. RFC 4180 quoting, also for the separators
+/// other programs guess (`;`, tab), and a leading `'` where a spreadsheet would read a formula (`=`,
+/// `+`, `-`, `@`, tab or CR first); `scripts/r/load_results.R` takes that `'` off again.
+pub fn text_cell(s: &str) -> String {
+    let guard = match s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        true => "'",
+        false => "",
+    };
+    match s.contains([',', ';', '\t', '"', '\n', '\r']) {
+        true => format!("\"{guard}{}\"", s.replace('"', "\"\"")),
+        false => format!("{guard}{s}"),
+    }
 }
 
-/// RFC 4180 quoting for names that contain a separator, quote or line break.
-pub fn quote(s: &str) -> String {
-    if s.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s.to_owned()
-    }
+/// A name in a tab-separated text file, which knows no quoting: tabs and line breaks become spaces.
+pub fn one_line(s: &str) -> String {
+    s.replace(['\t', '\n', '\r'], " ")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_cells_are_quoted_and_guarded() {
+        for (text, cell) in [
+            ("Glycine (2TMS)", "Glycine (2TMS)"),
+            ("Büro 1,5", "\"Büro 1,5\""),
+            ("a \"b\"", "\"a \"\"b\"\"\""),
+            ("x;=1+1", "\"x;=1+1\""),
+            ("x\t=1+1", "\"x\t=1+1\""),
+            ("=1+1", "'=1+1"),
+            ("@a,b", "\"'@a,b\""),
+            ("\r=1", "\"'\r=1\""),
+        ] {
+            assert_eq!(text_cell(text), cell);
+        }
+    }
 
     #[test]
     fn tsv_uses_tabs() {

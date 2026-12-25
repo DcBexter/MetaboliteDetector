@@ -872,7 +872,8 @@ and `determine` turns the integrals into MIDs. Uncorrected and reference correct
 fragment over the labelled (and unlabelled) runs; library spectrum and sum formula give one per run.
 Substances are solved in parallel (rayon); `examples/perf.rs` times 1 000 substances × 200 runs. The batch
 window's "Export MIDs (FRAG)" writes the old export of the `FRAG` feature, e.g. `(174/8)(261/5)`, from the
-shown table (`mid::frag_export`). The worker also computes the mean and standard error of the labelled
+shown table (`mid::frag_export`). In these 3.3 text formats a tab or line break in a name becomes a space
+(`csv::one_line`). The worker also computes the mean and standard error of the labelled
 runs (`mid::group_stat`, per-run methods) and the old result window's text exports (`Mids::run_text`,
 `stats_text`, `group_text`, numbers in Qt's `%g` via `mid::qt_g`); the window shows them as table
 columns and bar plots and saves or copies the texts. ‹ › move a run column and ▲ ▼ a substance with its

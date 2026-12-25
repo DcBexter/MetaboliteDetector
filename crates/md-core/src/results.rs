@@ -4,7 +4,7 @@
 
 use std::io::{self, Write};
 
-use crate::csv::quote;
+use crate::csv::text_cell;
 use crate::deconv::Component;
 use crate::library::LibraryCompound;
 use crate::search::Identification;
@@ -120,7 +120,7 @@ pub fn write_csv(mut w: impl Write, rows: &[ResultRow]) -> io::Result<()> {
         writeln!(
             w,
             "{},{},{},{},{},{},{},{}",
-            quote(&r.name),
+            text_cell(&r.name),
             r.rt_s / 60.0,
             num(r.ri),
             num(r.area),
@@ -420,6 +420,15 @@ mod tests {
             Some("\"Alanine, 2TMS\",1,1500,15,0.9,0.8,,73 116")
         );
         assert_eq!(lines.next(), Some("No match: 2,2,1600,,,,,"));
+
+        // A name a spreadsheet would run as a formula is guarded; a negative number stays a number.
+        let mut rows = rows;
+        rows[0].name = "=HYPERLINK(1)".into();
+        rows[0].ri = Some(-1.5);
+        let mut out = Vec::new();
+        write_csv(&mut out, &rows).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("\n'=HYPERLINK(1),1,-1.5,15,"), "{text}");
     }
 
     #[test]

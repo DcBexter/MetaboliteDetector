@@ -1,9 +1,11 @@
 //! The old MID result windows (algorithms.md §7g.7): group statistics of the per-run MIDs
-//! (`ReplicateMIDData`) and the text exports, byte for byte with Qt's number format.
+//! (`ReplicateMIDData`) and the text exports, byte for byte with Qt's number format. A tab or line break in
+//! a name, which would shift the columns, becomes a space.
 
 use std::fmt::Write;
 
 use super::{FragmentMid, Method, MidFit, Mids};
+use crate::csv::one_line;
 use crate::library::LibraryCompound;
 
 /// A number as Qt's `QTextStream` writes it: `%g` with 6 significant digits, `nan`, `inf`, and `0` for
@@ -66,7 +68,7 @@ impl Mids {
         };
         let mut s = String::new();
         for c in &self.compounds {
-            let name = &lib[c.compound].name;
+            let name = one_line(&lib[c.compound].name);
             for f in &c.fragments {
                 for fit in f.fits.iter().map(|x| x.as_ref().unwrap_or(&none)) {
                     for (k, m) in fit.mids.iter().take(f.isotopomers).enumerate() {
@@ -93,6 +95,7 @@ impl Mids {
     /// sum formula and -1 with the library spectrum, as in the old program.
     pub fn run_text(&self, lib: &[LibraryCompound], method: Method, columns: &[String]) -> String {
         let mut s = String::new();
+        let columns: Vec<String> = columns.iter().map(|c| one_line(c)).collect();
         for (pre, post) in [("", ""), ("CI (", ")"), ("R2 (", ")")] {
             columns
                 .iter()
@@ -153,15 +156,15 @@ impl Mids {
     ) {
         for c in &self.compounds {
             let lc = &lib[c.compound];
-            let sp = &lc.spectrum;
-            _ = write!(s, "{};{};{}", lc.name, qt_g(sp.ri), qt_g(sp.rt_ms));
+            let (name, sp) = (one_line(&lc.name), &lc.spectrum);
+            _ = write!(s, "{name};{};{}", qt_g(sp.ri), qt_g(sp.rt_ms));
             for f in &c.fragments {
                 for k in 0..f.isotopomers {
                     if k == 0 {
                         s.push('\n');
                     }
                     _ = write!(s, "{} (M{k})", f.lo as usize + k);
-                    row(s, &lc.name, f, k);
+                    row(s, &name, f, k);
                     s.push('\n');
                 }
             }

@@ -38,6 +38,7 @@ use regex::Regex;
 
 use crate::Chromatogram;
 use crate::analysis::{AnalyzeError, PeakPass, RunAnalysis, analyze_run};
+use crate::csv::text_cell;
 use crate::deconv::Component;
 use crate::library::LibraryCompound;
 use crate::peaks::{IonTraces, Peak};
@@ -635,17 +636,6 @@ pub struct Row {
 /// UTF-8 byte order mark: Excel needs it to read umlauts in a CSV (R: `fileEncoding = "UTF-8-BOM"`).
 const BOM: &str = "\u{feff}";
 
-/// A text cell: RFC 4180 quoting, and a leading `'` where a spreadsheet would read a formula
-/// (`=`, `+`, `-`, `@`, tab or CR first); `scripts/r/load_results.R` takes that `'` off again.
-fn text_cell(s: &str) -> String {
-    let formula = s.starts_with(['=', '+', '-', '@', '\t', '\r']);
-    crate::csv::quote(&if formula {
-        format!("'{s}")
-    } else {
-        s.to_owned()
-    })
-}
-
 /// Where the replicate groups of a results CSV go: `results.csv` → `results.groups.csv`.
 pub fn groups_path(csv: &Path) -> PathBuf {
     csv.with_extension("groups.csv")
@@ -657,17 +647,16 @@ impl Table {
     /// space-separated; a value that was not found is an empty cell, which R reads as `NA`. Names
     /// that a spreadsheet would read as a formula get a leading `'`.
     pub fn write_csv(&self, mut w: impl std::io::Write) -> std::io::Result<()> {
-        use text_cell as field;
         w.write_all(BOM.as_bytes())?;
         let head = ["Substance", "RT_s", "Quant_ions"].map(String::from);
         let head: Vec<String> = head
             .into_iter()
-            .chain(self.runs.iter().map(|r| field(r)))
+            .chain(self.runs.iter().map(|r| text_cell(r)))
             .collect();
         writeln!(w, "{}", head.join(","))?;
         for r in &self.rows {
             let ions: Vec<String> = r.ions.iter().map(u32::to_string).collect();
-            let cells = [field(&r.name), r.rt_s.to_string(), ions.join(" ")]
+            let cells = [text_cell(&r.name), r.rt_s.to_string(), ions.join(" ")]
                 .into_iter()
                 .chain(
                     r.values

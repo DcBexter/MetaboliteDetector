@@ -3,6 +3,7 @@
 //! becomes `None` where the old program divides by zero (it yields inf/NaN there).
 
 use crate::batch::Table;
+use crate::csv::one_line;
 
 /// How the summed quant ion integrals of each run are put on a common scale.
 #[derive(Debug, Clone, PartialEq)]
@@ -98,9 +99,9 @@ pub fn pool_mapping(t: &Table, p: &Pool) -> Vec<Vec<usize>> {
 pub fn pool_mapping_text(t: &Table, p: &Pool) -> String {
     let mut out = String::from("Mapping\nSample\tPools\n\n");
     for (name, near) in t.runs.iter().zip(pool_mapping(t, p)) {
-        out += name;
+        out += &one_line(name);
         for i in near {
-            out += &format!("\t{}", t.runs[i]);
+            out += &format!("\t{}", one_line(&t.runs[i]));
         }
         out.push('\n');
     }
@@ -323,6 +324,12 @@ mod tests {
         );
         let p = Pool { nearest: 2, ..p };
         assert!(pool_mapping_text(&table(), &p).contains("\na2\tp2\tp1\n"));
+        // A tab or line break in a file name does not shift the columns.
+        let mut odd = table();
+        for name in &mut odd.runs {
+            *name = name.replace('2', "\t\n2");
+        }
+        assert!(pool_mapping_text(&odd, &p).contains("\na  2\tp  2\tp1\n"));
         // The mapping is what `normalize` divides by: a2's x is missing, a1's is 5 / mean(20, 40).
         let n = normalize(&table(), &Normalization::Pool(p));
         assert_eq!(values(&n, 1)[0], Some(5.0 / 30.0));
