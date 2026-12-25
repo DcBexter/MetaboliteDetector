@@ -134,7 +134,7 @@ impl App {
                     ExportKind::Centroid => t("Centroid", "Zentroid"),
                     ExportKind::Nominal => t("Nominal mass", "Nominalmasse"),
                 };
-                ui.radio_value(&mut e.kind, kind, label);
+                crate::style::radio_value(ui, &mut e.kind, kind, label);
             }
             ui.checkbox(
                 &mut e.only_shown,

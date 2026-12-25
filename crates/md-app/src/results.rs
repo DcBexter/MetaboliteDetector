@@ -439,8 +439,10 @@ fn table(
                     row.col(|ui| {
                         ui.with_layout(align(*c), |ui| {
                             let text = cell(r, *c);
-                            // An unmatched component reads as a placeholder.
-                            match r.res.compound.is_none() && *c == Col::Name {
+                            // An unmatched component reads as a placeholder; on the selection the grey
+                            // would be hard to read.
+                            let selected = run.component == Some(r.res.component);
+                            match r.res.compound.is_none() && *c == Col::Name && !selected {
                                 true => ui.weak(text),
                                 false => ui.label(text),
                             };

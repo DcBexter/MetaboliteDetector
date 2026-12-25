@@ -433,7 +433,7 @@ impl MidWindow {
                     (Kind::Library, t("Corrected using library", "Korrigiert mit Bibliothek"), t("Every labelled run against the library spectrum, corrected for the tracer's natural M+1.", "Jeder markierte Lauf gegen das Bibliotheksspektrum, korrigiert um das natürliche M+1 des Tracers.")),
                     (Kind::Formula, t("Corrected using sum formulas", "Korrigiert mit Summenformeln"), t("Every labelled run against the natural isotope pattern of the fragment's sum formula.", "Jeder markierte Lauf gegen das natürliche Isotopenmuster der Summenformel des Fragments.")),
                 ] {
-                    ui.radio_value(&mut self.kind, kind, title).on_hover_text(hint);
+                    crate::style::radio_value(ui, &mut self.kind, kind, title).on_hover_text(hint);
                 }
             });
             ui.end_row();

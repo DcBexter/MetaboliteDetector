@@ -475,7 +475,7 @@ impl App {
             let labels = if self.view.derivative {
                 Vec::new()
             } else {
-                identify::labels(run, |s| self.view.shows(s))
+                identify::labels(run, |s| self.view.shows(s), ui.visuals().dark_mode)
             };
             clicked = trace_plot(
                 ui,

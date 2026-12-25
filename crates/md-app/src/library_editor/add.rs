@@ -90,7 +90,8 @@ impl AddDialog {
                 "The library has an entry with this name:",
                 "Die Bibliothek hat einen Eintrag mit diesem Namen:",
             ));
-            ui.radio_value(
+            crate::style::radio_value(
+                ui,
                 &mut self.choice,
                 Choice::Replace,
                 t("Replace entry", "Eintrag ersetzen"),
@@ -99,7 +100,8 @@ impl AddDialog {
                 "Remove the entry and add the found compound.",
                 "Entfernt den Eintrag und fügt die gefundene Substanz hinzu.",
             ));
-            ui.radio_value(
+            crate::style::radio_value(
+                ui,
                 &mut self.choice,
                 Choice::KeepFeatures,
                 t("Replace RT/Spec", "RT/Spektrum ersetzen"),
@@ -108,7 +110,8 @@ impl AddDialog {
                 "Replace spectrum, retention time and retention index but keep quantification ions and comments.",
                 "Ersetzt Spektrum, Retentionszeit und Retentionsindex, behält aber Quantifizierungsionen und Kommentare.",
             ));
-            ui.radio_value(
+            crate::style::radio_value(
+                ui,
                 &mut self.choice,
                 Choice::QuantIons,
                 t("Exchange quant. ions", "Quant-Ionen austauschen"),

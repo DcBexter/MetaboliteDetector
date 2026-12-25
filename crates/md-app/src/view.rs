@@ -5,7 +5,7 @@ use crate::layout::ToolWindow;
 use eframe::egui;
 use md_core::TimeUnit;
 
-use crate::identify::score_color;
+use crate::style::score_color;
 use crate::{App, Run};
 
 pub struct View {
@@ -205,14 +205,14 @@ impl View {
             ));
         ui.add(egui::Label::new(t("Names with score", "Namen mit Score")).extend());
         // The triangles wear the colours of the names they switch.
-        let weak = ui.visuals().weak_text_color();
+        let (weak, dark) = (ui.visuals().weak_text_color(), ui.visuals().dark_mode);
         for ((on, text), shade) in self
             .score_filter
             .iter_mut()
             .zip(["≤ 0.7", "> 0.7", "> 0.9"])
             .zip([0.5, 0.8, 0.95])
         {
-            let color = if *on { score_color(shade) } else { weak };
+            let color = if *on { score_color(shade, dark) } else { weak };
             let label = egui::RichText::new(format!("▲ {text}")).color(color);
             if ui
                 .button(label)

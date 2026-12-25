@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 # Saves egui's memory (panel sizes, window positions) and the window geometry with our settings (#253).
 eframe = { workspace = true, features = ["persistence"] }
+egui.workspace = true
 egui_extras.workspace = true
 egui_plot.workspace = true
 md-core.workspace = true

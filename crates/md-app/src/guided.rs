@@ -478,7 +478,7 @@ impl App {
                     (Mode::Guided, text::guided(), text::guided_hint()),
                     (Mode::Expert, text::expert(), text::expert_hint()),
                 ] {
-                    ui.radio_value(&mut g.mode, mode, name);
+                    crate::style::radio_value(ui, &mut g.mode, mode, name);
                     ui.indent(name, |ui| ui.weak(hint));
                 }
                 ui.add_space(8.0);

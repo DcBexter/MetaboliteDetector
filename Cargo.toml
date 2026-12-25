@@ -11,6 +11,8 @@ license = "MIT"
 md-core = { path = "crates/md-core" }
 base64 = "0.23.1"
 eframe = { version = "0.38", default-features = false }
+# The same egui as eframe's; `experimental` opens the style of single widgets (check boxes, `style.rs`).
+egui = { version = "0.38", default-features = false, features = ["experimental"] }
 egui_extras = { version = "0.38", default-features = false }
 egui_kittest = "0.38"
 egui_plot = "0.39"
