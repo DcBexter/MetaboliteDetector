@@ -168,7 +168,7 @@ no tracer	Kein Tracer
 no sum formula	Keine Summenformel
 {} ({}-{}): {}	{} ({}-{}): {}
 Error: Can not parse "{}". SYNTAX(e.g): (174/8)(261/5)	Fehler: "{}" ist nicht lesbar. Syntax, zum Beispiel: (174/8)(261/5)
-Warning: No fragment (FRAG) defined for compound {}	Warnung: Für die Substanz {} ist kein Fragment (FRAG) definiert
+Warning: No fragment (FRAG) defined for substance {}	Warnung: Für die Substanz {} ist kein Fragment (FRAG) definiert
 # stats.rs
 PCA needs at least two runs	Die PCA braucht mindestens zwei Läufe
 PCA needs at least one substance with a value in every run and some spread	Die PCA braucht mindestens eine Substanz mit einem Wert in jedem Lauf und etwas Streuung

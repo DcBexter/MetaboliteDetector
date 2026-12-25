@@ -234,7 +234,7 @@ mod tests {
             "could not save a.cmp: disk full".into(),
             "not saved: a.cmp is an input of this batch".into(),
             "not saved: another run is also saved as a.cmp".into(),
-            "Warning: No fragment (FRAG) defined for compound A".into(),
+            "Warning: No fragment (FRAG) defined for substance A".into(),
             "Error: Can not parse \"x\". SYNTAX(e.g): (174/8)(261/5)".into(),
             // Parsers.
             err(parse_targetsearch("x")),

@@ -86,7 +86,7 @@ pub fn frag_export(runs: &[RunResult], compounds: &[(usize, &LibraryCompound)]) 
     for &(i, c) in compounds {
         let Some(text) = frag(c) else {
             out.warnings.push(format!(
-                "Warning: No fragment (FRAG) defined for compound {}",
+                "Warning: No fragment (FRAG) defined for substance {}",
                 c.name
             ));
             totals.push(Vec::new());
@@ -200,7 +200,7 @@ mod tests {
         );
         assert_eq!(
             e.warnings,
-            ["Warning: No fragment (FRAG) defined for compound Gly"]
+            ["Warning: No fragment (FRAG) defined for substance Gly"]
         );
         assert!(e.errors.is_empty());
 
