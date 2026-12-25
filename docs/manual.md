@@ -63,7 +63,7 @@ raw data (`MsData.FFT`). Pick several files to overlay them; each is analysed in
   [Results of one run](#results-of-one-run).
 - **Chromatogram** (centre): **TIC**, **SIC** (m/z ± tolerance) or **TIC + SIC**. Red dots are the detected
   components, with a triangle for each on the time axis as a larger click target; click near one to select
-  it, ←/→ steps through scans. The buttons above the plot zoom (**+**, **−**, **All**), move (◀ ▶) and
+  it, ←/→ steps through scans (after Tab put a control in focus, Escape gives the arrow keys back). The buttons above the plot zoom (**+**, **−**, **All**), move (◀ ▶) and
   toggle the crosshair; the coloured triangles filter the names by score; **?** explains the controls.
   Scroll and drag move the view, Ctrl + scroll zooms, double-click resets; another active run starts unzoomed.
 - **Spectrum** (below): the selected component, deconvoluted, or the scan typed in under **Scan** or

@@ -160,6 +160,13 @@ pub fn fitting_title(ui: &egui::Ui, room: f32, titles: &[String]) -> String {
     cut
 }
 
+/// Whether a focused control takes the arrow keys: a text field moves its cursor with them, and from
+/// every other one egui moves the focus to the neighbour. Only without focus (Escape gives it up) do
+/// they step through scans and components.
+pub fn arrows_taken(ctx: &egui::Context) -> bool {
+    ctx.memory(|m| m.focused().is_some())
+}
+
 /// Where a tool window opens the first time; egui keeps where the user moves it later.
 pub trait ToolWindow {
     /// Opens window `n` over the plots, right of the run list (a side panel, so at most 30 % of the

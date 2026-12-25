@@ -451,9 +451,9 @@ impl App {
         }
     }
 
-    /// Arrow keys move the scan cursor of the active run, unless a text field takes them.
+    /// Arrow keys move the scan cursor of the active run, unless a focused control takes them.
     fn step_scan(&mut self, ui: &egui::Ui) {
-        if ui.ctx().text_edit_focused() {
+        if layout::arrows_taken(ui.ctx()) {
             return;
         }
         let run = &mut self.runs[self.active];

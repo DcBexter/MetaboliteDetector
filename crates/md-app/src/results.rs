@@ -180,14 +180,14 @@ impl Results {
                 "Keine Komponente passt. Die Suche leeren, um alle zu sehen.",
             ));
         }
-        // ↑/↓ step through the list as it is shown, unless a text field takes the keys.
+        // ↑/↓ step through the list as it is shown, unless a focused control takes the keys.
         let step = ui.input(|i| {
             i32::from(i.key_pressed(egui::Key::ArrowDown))
                 - i32::from(i.key_pressed(egui::Key::ArrowUp))
         });
         let at =
             (run.component).and_then(|k| shown.iter().position(|i| rows[*i].res.component == k));
-        let to = (step != 0 && !ui.ctx().text_edit_focused())
+        let to = (step != 0 && !crate::layout::arrows_taken(ui.ctx()))
             .then(|| stepped(shown.len(), at, step))
             .flatten();
         let clicked = table(ui, &mut self.sort, &rows, &shown, run, lib.as_deref(), to)

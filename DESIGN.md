@@ -202,6 +202,11 @@ Small, quiet corners: 4 px on static widgets, 6 px on controls, windows and menu
   Selection Blue. The score triangles (▲ ≤ 0.7, > 0.7, > 0.9) are the exception: on shows the colour of the
   names they switch, off greys the text, because Selection Blue behind orange or green text reads badly.
 
+### Keyboard
+- Tab goes through the window from the menu down; the focused control has an outline (white or black).
+- ←/→ step through scans and ↑/↓ through components while no control has the focus. With a focus they
+  move it (egui), and Escape gives it up (`layout::arrows_taken`).
+
 ### Inputs
 - DragValues for numbers (with sensible ranges), single-line text edits with hint text showing an
   example (`e.g. 174 248`).

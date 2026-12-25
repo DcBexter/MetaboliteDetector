@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use eframe::egui;
 use egui_kittest::Harness;
-use egui_kittest::kittest::{Queryable, by};
+use egui_kittest::kittest::{NodeT, Queryable, by};
 use md_core::library::LibraryCompound;
 use md_core::search::PreparedLibrary;
 
@@ -771,3 +771,67 @@ fn a_newer_version_is_on_offer() {
     h.run_steps(3);
     h.get_by_label("New in 99.0.0");
 }
+
+/// The label or value of the focused control.
+fn focused(h: &Harness<'_, App>) -> Option<String> {
+    let node = h.query_all(by().predicate(|n| n.is_focused())).next()?;
+    let node = node.accesskit_node();
+    node.label().or(node.value())
+}
+
+/// The arrow keys step through scans and components only while no control has the focus: egui moves
+/// the focus with them, so a key would do two things at once.
+#[test]
+fn arrow_keys_do_one_thing_at_a_time() {
+    let mut h = harness(egui::Theme::Dark);
+    let mut run = crate::results::tests::run();
+    // Analysed with the settings in use, so no background analysis replaces the components.
+    run.analysis = crate::settings::Analysis::new(h.state().settings.key());
+    h.state_mut().runs.push(run);
+    h.run_steps(3);
+    let at = |h: &Harness<'_, App>| (h.state().runs[0].scan, h.state().runs[0].component);
+    h.key_press(egui::Key::ArrowRight);
+    h.run_steps(2);
+    assert_eq!(at(&h), (1, None), "without focus an arrow steps");
+
+    h.get_by_label("Auto Y").focus();
+    h.run_steps(2);
+    assert_eq!(focused(&h).as_deref(), Some("Auto Y"));
+    for key in [egui::Key::ArrowRight, egui::Key::ArrowDown] {
+        h.key_press(key);
+        h.run_steps(2);
+    }
+    assert_ne!(focused(&h).as_deref(), Some("Auto Y"), "the focus moves");
+    assert_eq!(at(&h), (1, None), "and the scan stays");
+
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(2);
+    assert_eq!(at(&h).1, Some(0), "Escape gives the keys back");
+
+    // The same without the component list, where `shortcuts.rs` steps.
+    h.state_mut().panels.components = false;
+    h.get_by_label("Auto Y").focus();
+    h.run_steps(2);
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(2);
+    assert_eq!(at(&h).1, Some(0));
+}
+
+/// Tab goes through the window from the menu bar down, and Shift+Tab back.
+#[test]
+fn tab_follows_the_window_from_the_menu_down() {
+    let mut h = harness(egui::Theme::Dark);
+    h.state_mut().runs.push(crate::results::tests::run());
+    h.run_steps(3);
+    let mut order = Vec::new();
+    for _ in 0..12 {
+        h.key_press(egui::Key::Tab);
+        h.run_steps(2);
+        order.push(focused(&h).unwrap_or_default());
+    }
+    let expected = ["File", "Analysis", "View", "Help"];
+    assert_eq!(order[..4], expected, "{order:?}");
+}
+
