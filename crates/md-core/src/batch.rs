@@ -19,7 +19,9 @@ mod untargeted;
 pub use detail::{cell_ions, hit_list, ion_integrals, ions_path, settings_path};
 pub(crate) use edit::pick;
 pub use edit::{Act, Edits, edited_runs, hit_index};
-pub use export::{ExportEntry, ExportFile, ExportOptions, ExportPart, export_set};
+pub use export::{
+    ExportEntry, ExportFile, ExportOptions, ExportPart, Saved, export_paths, export_set, save_set,
+};
 pub use group_stats::{GroupStats, group_label, group_names, group_stats_path};
 use rescan::{PeakList, rescan_runs};
 use samples::fs_key;
@@ -682,21 +684,6 @@ impl Table {
         self.groups.iter().any(|g| !g.is_empty())
     }
 
-    /// Writes the groups next to the results CSV `csv` (`groups_path`) and returns that file; if no
-    /// run has a group, an old groups file of the same name is removed (a script would read it) and
-    /// there is none to return.
-    pub fn write_groups_file(&self, csv: &Path) -> std::io::Result<Option<PathBuf>> {
-        let path = groups_path(csv);
-        if !self.has_groups() {
-            return match std::fs::remove_file(&path) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-                _ => Ok(None),
-            };
-        }
-        self.write_groups_csv(std::io::BufWriter::new(std::fs::File::create(&path)?))?;
-        Ok(Some(path))
-    }
-
     /// The replicate group of each run, as `Run,Group` (same encoding as `write_csv`; a run without
     /// group has an empty cell), so a script can join it to the columns of the results CSV.
     pub fn write_groups_csv(&self, mut w: impl std::io::Write) -> std::io::Result<()> {
@@ -1001,26 +988,6 @@ mod tests {
             groups_path(Path::new("dir/results.csv")),
             Path::new("dir/results.groups.csv")
         );
-    }
-
-    #[test]
-    fn an_old_groups_file_is_removed_when_there_are_no_groups() {
-        let dir = std::env::temp_dir().join(format!("md-groups-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let csv = dir.join("results.csv");
-        let mut t = Table {
-            runs: vec!["a.cdf".into()],
-            groups: vec!["ctrl".into()],
-            rows: vec![],
-            ..Default::default()
-        };
-        let written = t.write_groups_file(&csv).unwrap().unwrap();
-        assert!(written.exists());
-        t.groups = vec![String::new()];
-        assert_eq!(t.write_groups_file(&csv).unwrap(), None);
-        assert!(!written.exists());
-        // Nothing to remove is not an error.
-        assert_eq!(t.write_groups_file(&csv).unwrap(), None);
     }
 
     #[test]

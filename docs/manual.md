@@ -156,4 +156,8 @@ md-cli --library library.msl --settings algorithms.settings --calibration run.ca
     --replicates '^(.+)_\d+\.cdf$' -j 8 -o table.csv study/*.cdf
 ```
 
+An existing `table.csv` is replaced only once the scan is done, and md-cli refuses to write over one of its input
+files. Exit code 0: complete; 2: the table is written, but a run could not be read or a file next to the table
+could not be written; 1: an error, no table is written.
+
 `md-cli --help` lists all options; details in [docs/architecture.md](architecture.md#command-line-md-cli).

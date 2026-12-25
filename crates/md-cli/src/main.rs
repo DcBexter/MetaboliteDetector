@@ -2,15 +2,15 @@
 //! the substance × run table of the app's batch window as CSV. Depends on `md-core` only.
 
 use md_core::job::{Cancel, Progress};
-use std::ffi::OsString;
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
+use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
 use md_core::batch::{
-    DEFAULT_PARALLEL, RunResult, SampleTable, ShiftReference, Study, StudyResult, TableSettings,
-    ions_path, run_study, settings_path, table,
+    DEFAULT_PARALLEL, ExportOptions, RunResult, SampleTable, ShiftReference, Study, StudyResult,
+    TableSettings, export_paths, export_set, run_study, save_set, table,
 };
 use md_core::library;
 use md_core::ri::RiCalibration;
@@ -22,8 +22,13 @@ Usage: md-cli --library FILE [options] RUN...
 
 Finds the substances of a library (.mdlib, .lbr, .msl, TargetSearch .txt, NIST .msp or .sdf) in many runs (.cdf, .nc, old
 .bin or saved components .cmp, which are not deconvoluted again and cannot be rescanned) and writes the
-substance x run table as CSV. Exit code 2: the table is written, but some runs could not be read
-(or saved).
+substance x run table as CSV.
+
+  md-cli -l library.msl -o table.csv --replicates \"^(.+)_\\d+\" study/*.cdf
+
+`*` and `?` in the file name of a run also work in the Windows shells.
+Exit code 1: an error, no table is written. Exit code 2: the table is written, but some runs could not be
+read (or saved), or a file next to the table could not be written.
 
 Options:
   -l, --library FILE          library (required)
@@ -33,7 +38,7 @@ Options:
   -o, --output FILE           CSV file (default: standard output); with groups (--replicates, --sample-table) the group of each
                               run goes to FILE.groups.csv and the statistics of the groups (mean, rel.
                               std. error, hits, p-value against a group BLANK, ANOVA) to FILE.groupstats.csv,
-                              the settings used to FILE.settings.csv
+                              the settings used to FILE.settings.csv. Old files are replaced only after the scan
   -j, --parallel N            runs in memory at once (default 4)
       --replicates REGEX      replicate group = first capture group of the file name
       --sample-table FILE     replicate groups from a CSV/TSV table (first line = column names); runs it
@@ -57,8 +62,10 @@ Options:
       --save-cmp DIR          also save the components of each deconvoluted run as DIR/RUN.cmp
       --shift-reference NAME  shift the calibration per run onto this library substance (needs -c)
       --shift-cutoff F        min. score of the reference in a run (default: the library search cutoff)
-  -h, --help                  this text";
+  -h, --help                  this text
+  -V, --version               the version of md-cli";
 
+#[derive(Debug)]
 struct Args {
     library: PathBuf,
     settings: Option<PathBuf>,
@@ -106,8 +113,45 @@ fn ranges(text: &str) -> Result<Vec<(f32, f32)>, String> {
         .collect()
 }
 
-/// `Ok(None)` for `--help`.
-fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Option<Args>, String> {
+/// The runs that `pattern` stands for, sorted, if it has a `*` or `?`: Windows shells pass a pattern on as
+/// typed, the others replace it by the file names.
+fn expand(pattern: PathBuf) -> Result<Vec<PathBuf>, String> {
+    // Not the `?` of a `\\?\C:\` prefix.
+    let wild = |c| matches!(c, Component::Normal(n) if n.to_string_lossy().contains(['*', '?']));
+    if !pattern.components().any(wild) {
+        return Ok(vec![pattern]);
+    }
+    fn matches(pattern: &[char], name: &[char]) -> bool {
+        match pattern {
+            [] => name.is_empty(),
+            ['*', rest @ ..] => (0..=name.len()).any(|i| matches(rest, &name[i..])),
+            [c, rest @ ..] => {
+                name.first().is_some_and(|n| *c == '?' || c == n) && matches(rest, &name[1..])
+            }
+        }
+    }
+    let lower =
+        |name: &OsStr| -> Vec<char> { name.to_string_lossy().to_lowercase().chars().collect() };
+    let name = lower(pattern.file_name().unwrap_or_default());
+    let dir = (pattern.parent()).filter(|d| !d.as_os_str().is_empty());
+    let mut files: Vec<PathBuf> = (std::fs::read_dir(dir.unwrap_or(Path::new("."))).into_iter())
+        .flatten()
+        .flatten()
+        .filter(|f| matches(&name, &lower(&f.file_name())) && f.path().is_file())
+        .map(|f| pattern.with_file_name(f.file_name()))
+        .collect();
+    if files.is_empty() {
+        return Err(format!(
+            "{}: no file matches (`*` and `?` work in the file name, not in a folder)",
+            pattern.display()
+        ));
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// The arguments, or the text `--help` or `--version` asks for.
+fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Result<Args, String>, String> {
     let mut args = args.into_iter();
     let mut library = None;
     let mut a = Args {
@@ -142,7 +186,10 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Option<Args>, Strin
     while let Some(arg) = args.next() {
         let name = arg.to_string_lossy().into_owned();
         if only_runs || !name.starts_with('-') || name == "-" {
-            a.runs.push(arg.into());
+            match cfg!(windows) {
+                true => a.runs.extend(expand(arg.into())?),
+                false => a.runs.push(arg.into()),
+            }
             continue;
         }
         let mut value = || args.next().ok_or_else(|| format!("{name}: value missing"));
@@ -161,7 +208,10 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Option<Args>, Strin
         };
         match name.as_str() {
             "--" => only_runs = true,
-            "-h" | "--help" => return Ok(None),
+            "-h" | "--help" => return Ok(Err(USAGE.into())),
+            "-V" | "--version" => {
+                return Ok(Err(concat!("md-cli ", env!("CARGO_PKG_VERSION")).into()));
+            }
             "-l" | "--library" => library = Some(PathBuf::from(value()?)),
             "-s" | "--settings" => a.settings = Some(value()?.into()),
             "-c" | "--calibration" => a.calibration = Some(value()?.into()),
@@ -205,10 +255,37 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Option<Args>, Strin
     if a.excel_de && a.output.is_none() {
         return Err("--excel-de needs -o".into());
     }
-    Ok(Some(a))
+    Ok(Ok(a))
 }
 
-/// `Ok(false)` if some runs could not be read.
+/// The files the scan reads must not be the ones it writes, whatever their paths look like.
+fn check_output(a: &Args, output: &Path) -> Result<(), String> {
+    // The real path of a file that exists: symlinks, `..`, upper case and short names resolved.
+    let real = |p: &Path| std::fs::canonicalize(p).ok();
+    // Some runs are two files (`.bin` and `.idx`, `.FFT` and `.FFC`).
+    let parts = (a.runs.iter())
+        .flat_map(|r| ["bin", "idx", "FFT", "FFC"].map(|part| real(&r.with_extension(part))));
+    let given = [&a.settings, &a.calibration, &a.sample_table];
+    let inputs: HashSet<PathBuf> = (given.into_iter().flatten())
+        .chain([&a.library])
+        .chain(&a.runs)
+        .map(|p| real(p))
+        .chain(parts)
+        .flatten()
+        .collect();
+    for file in export_paths(output) {
+        if real(&file).is_some_and(|f| inputs.contains(&f)) {
+            return Err(format!(
+                "-o {}: {} is one of the files to read and would be overwritten",
+                output.display(),
+                file.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `Ok(false)` if some runs could not be read or a file next to the table could not be written.
 fn run(a: Args) -> Result<bool, String> {
     let settings = match &a.settings {
         Some(p) => {
@@ -231,9 +308,15 @@ fn run(a: Args) -> Result<bool, String> {
         .with_fragment_filter(library::is_nist(&a.library));
 
     let mut ts = TableSettings {
-        replicates: a.replicates,
+        replicates: a.replicates.clone(),
         ..Default::default()
     };
+    // What is wrong with the options must not cost a whole scan: the pattern, and the output below.
+    let no_runs = StudyResult::default();
+    table(&no_runs, &compounds, &ts, None).map_err(|e| format!("--replicates: {e}"))?;
+    if let Some(output) = &a.output {
+        check_output(&a, output)?;
+    }
     let mut table_source = None;
     if let Some(p) = &a.sample_table {
         let text = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -307,13 +390,9 @@ fn run(a: Args) -> Result<bool, String> {
         ("RUNS_GIVEN", a.runs.len().to_string()),
     ];
 
-    // Open the output first: a wrong path must not cost a whole scan.
-    let mut out: Box<dyn Write> = match &a.output {
-        Some(p) => Box::new(std::io::BufWriter::new(
-            std::fs::File::create(p).map_err(|e| format!("{}: {e}", p.display()))?,
-        )),
-        None => Box::new(std::io::stdout().lock()),
-    };
+    for p in a.output.iter().flat_map(|p| export_paths(p)) {
+        md_core::atomic::check(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    }
     let started = Instant::now();
     let study = Study {
         runs: &a.runs,
@@ -324,6 +403,12 @@ fn run(a: Args) -> Result<bool, String> {
         parallel: a.parallel,
     };
     let found = run_study(&study, &Progress::default(), &Cancel::default()).ok_or("cancelled")?;
+    for e in &found.errors {
+        eprintln!("error: {e}");
+    }
+    if found.runs.is_empty() {
+        return Err("no run could be read, so no table is written".into());
+    }
     let table = table(&found, &compounds, &ts, None).map_err(|e| format!("--replicates: {e}"))?;
     let StudyResult {
         runs,
@@ -345,38 +430,26 @@ fn run(a: Args) -> Result<bool, String> {
         ("UNKNOWN_SUBSTANCES", extra.len().to_string()),
         ("IONS_ADDED_BY_RESCAN", rescanned.to_string()),
     ]);
-    let io = |e: std::io::Error| format!("output: {e}");
-    table.write_csv(&mut out).map_err(io)?;
-    out.flush().map_err(io)?;
-    for e in &errors {
-        eprintln!("error: {e}");
-    }
+    let mut complete = errors.is_empty();
     // Groups, settings and ion integrals go next to a CSV file; standard output has no room for more tables.
     if let Some(p) = &a.output {
-        // Every file written, with the number of leading text columns `--excel-de` leaves as they are.
-        let mut written = vec![(p.clone(), 1)];
-        written.extend(table.write_groups_file(p).map_err(io)?.map(|f| (f, 2)));
-        let stats = table.write_group_stats_file(p, Some("BLANK")).map_err(io)?;
-        written.extend(stats.map(|f| (f, 1)));
-        let create = |p: &Path| std::fs::File::create(p).map(std::io::BufWriter::new);
-        let f = create(&settings_path(p)).map_err(io)?;
-        ts.write_csv(&scan.analysis.quant, &how, f).map_err(io)?;
-        written.push((settings_path(p), 2));
-        if !a.ion_integrals {
-            // An older ions file would not match this results file.
-            std::fs::remove_file(ions_path(p)).ok();
-        } else {
-            let by_column: Vec<&RunResult> = table.sources.iter().map(|i| &runs[*i]).collect();
-            let f = create(&ions_path(p)).map_err(io)?;
-            table.write_ions_csv(&by_column, &ts, f).map_err(io)?;
-            written.push((ions_path(p), 2));
+        let by_column: Vec<&RunResult> = table.sources.iter().map(|i| &runs[*i]).collect();
+        let options = ExportOptions {
+            quant: &scan.analysis.quant,
+            settings: &ts,
+            extra: &how,
+            ions: a.ion_integrals.then_some(&by_column),
+            group_stats: true,
+            blank: "BLANK",
+        };
+        let saved = save_set(export_set(&table, p, &options), a.excel_de)
+            .map_err(|e| format!("{}: {e}", p.display()))?;
+        for (_, file, e) in &saved.failed {
+            eprintln!("error: {}: {e}", file.display());
+            complete = false;
         }
-        if a.excel_de {
-            // The files are written in the standard format first; the German variant is a rewrite.
-            for (f, text_cols) in &written {
-                md_core::csv::excel_de_file(f, *text_cols).map_err(io)?;
-            }
-        }
+    } else {
+        (table.write_csv(std::io::stdout().lock())).map_err(|e| format!("output: {e}"))?;
     }
     eprintln!(
         "{} runs scanned in {:.2?} ({} failed): {} substances",
@@ -385,13 +458,13 @@ fn run(a: Args) -> Result<bool, String> {
         errors.len(),
         table.rows.len()
     );
-    Ok(errors.is_empty())
+    Ok(complete)
 }
 
 fn main() -> ExitCode {
     match parse(std::env::args_os().skip(1)) {
-        Ok(None) => println!("{USAGE}"),
-        Ok(Some(a)) => match run(a) {
+        Ok(Err(text)) => println!("{text}"),
+        Ok(Ok(a)) => match run(a) {
             Ok(true) => {}
             Ok(false) => return ExitCode::from(2),
             Err(e) => {
@@ -400,7 +473,7 @@ fn main() -> ExitCode {
             }
         },
         Err(e) => {
-            eprintln!("error: {e}\n\n{USAGE}");
+            eprintln!("error: {e}\nSee md-cli --help for the options and an example.");
             return ExitCode::FAILURE;
         }
     }
@@ -411,7 +484,7 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
 
-    fn args(s: &str) -> Result<Option<Args>, String> {
+    fn args(s: &str) -> Result<Result<Args, String>, String> {
         parse(s.split_whitespace().map(OsString::from))
     }
 
@@ -421,7 +494,8 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!((a.parallel, a.ions, a.runs.len()), (2, Some(5), 2));
-        assert!(args("--help").unwrap().is_none());
+        assert!(args("--help").unwrap().unwrap_err().starts_with("Usage:"));
+        assert!(args("-V").unwrap().unwrap_err().starts_with("md-cli "));
         // After `--` a name starting with a dash is a run.
         let a = args("-l lib.msl -- -x.cdf").unwrap().unwrap();
         assert_eq!(a.runs, [PathBuf::from("-x.cdf")]);
@@ -589,6 +663,103 @@ mod tests {
         std::fs::remove_file(dir.join("lib.msl")).unwrap();
         assert!(fails(&line));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Whatever stops a run of the program, the files of an earlier one are still there.
+    #[test]
+    fn a_failed_run_changes_no_file() {
+        let dir = std::env::temp_dir().join(format!("md-cli-keep-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let line = study(&dir);
+        let names = ["out.csv", "out.groups.csv", "out.settings.csv"];
+        for name in names {
+            std::fs::write(dir.join(name), "old").unwrap();
+        }
+        let error = |line: &str| {
+            let e = run(args(line).unwrap().unwrap()).unwrap_err();
+            for name in names {
+                assert_eq!(
+                    std::fs::read(dir.join(name)).unwrap(),
+                    b"old",
+                    "{name}: {e}"
+                );
+            }
+            e
+        };
+        assert!(error(&line.replace("^(.+)_1", "(")).starts_with("--replicates: "));
+        // No run can be read.
+        assert!(error(&line.replace("ctrl_1.cdf", "none.cdf")).contains("no run could be read"));
+        // A file next to the table cannot be written or removed (here a folder; or open in Excel).
+        std::fs::create_dir(dir.join("out.ions.csv")).unwrap();
+        assert!(error(&line).contains("out.ions.csv"));
+        std::fs::remove_dir(dir.join("out.ions.csv")).unwrap();
+
+        // The output or a file next to it is an input, whatever the path looks like.
+        let run_file = dir.join("ctrl_1.cdf");
+        let before = std::fs::read(&run_file).unwrap();
+        let name = match cfg!(windows) {
+            true => "CTRL_1.CDF",
+            false => "ctrl_1.cdf",
+        };
+        let folder = dir.file_name().unwrap().to_str().unwrap();
+        let same = format!("../{folder}/{name}");
+        assert!(error(&line.replace("out.csv", &same)).contains("one of the files to read"));
+        assert_eq!(std::fs::read(&run_file).unwrap(), before);
+        let table = dir.join("out.groups.csv");
+        let table = format!("{line} --sample-table {}", table.display());
+        std::fs::write(
+            dir.join("out.groups.csv"),
+            "CDF_FILE,TIME_POINT\nctrl_1.cdf,5\n",
+        )
+        .unwrap();
+        let e = run(args(&table).unwrap().unwrap()).unwrap_err();
+        assert!(
+            e.contains("out.groups.csv is one of the files to read"),
+            "{e}"
+        );
+        std::fs::write(dir.join("ctrl_1.idx"), "index").unwrap();
+        let idx = (line.replace("out.csv", "ctrl_1.idx")).replace("ctrl_1.cdf", "ctrl_1.bin");
+        assert!(
+            run(args(&idx).unwrap().unwrap())
+                .unwrap_err()
+                .contains("one of the files to read")
+        );
+
+        // Nothing is left beside the files, and the same line without a mistake replaces them.
+        assert!(run(args(&line).unwrap().unwrap()).unwrap());
+        let part = |f: std::fs::DirEntry| f.file_name().to_string_lossy().ends_with(".part");
+        assert!(!std::fs::read_dir(&dir).unwrap().any(|f| part(f.unwrap())));
+        assert!(
+            !std::fs::read_to_string(dir.join("out.csv"))
+                .unwrap()
+                .contains("old")
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_pattern_stands_for_the_files_it_matches() {
+        let dir = std::env::temp_dir().join(format!("md-cli-wild-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("c.cdf")).unwrap();
+        for name in ["b2.CDF", "a1.cdf", "a10.cdf", "a1.cdf.txt"] {
+            std::fs::write(dir.join(name), "").unwrap();
+        }
+        let found = |pattern: &str| -> Vec<String> {
+            (expand(dir.join(pattern)).unwrap().iter())
+                .map(|p| p.strip_prefix(&dir).unwrap().display().to_string())
+                .collect()
+        };
+        assert_eq!(found("*.cdf"), ["a1.cdf", "a10.cdf", "b2.CDF"]);
+        assert_eq!(found("A?.cdf"), ["a1.cdf"]);
+        assert_eq!(found("plain.cdf"), ["plain.cdf"], "need not exist");
+        for none in ["x*.cdf", "*/a1.cdf"] {
+            assert!(
+                expand(dir.join(none))
+                    .unwrap_err()
+                    .contains("no file matches")
+            );
+        }
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

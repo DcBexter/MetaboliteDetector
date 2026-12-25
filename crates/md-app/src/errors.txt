@@ -139,6 +139,9 @@ not a readable gzip file: {}	Keine lesbare gzip-Datei: {}
 settings file too short ({} bytes)	Einstellungsdatei zu kurz ({} Bytes)
 settings file has {} bytes, not 191 + 8 x {}	Die Einstellungsdatei hat {} Bytes statt 191 + 8 x {}
 settings file checksum does not match	Die Prüfsumme der Einstellungsdatei stimmt nicht
+# batch/export.rs, batch/detail.rs
+the old file does not match and cannot be removed: {}	Die alte Datei passt nicht dazu und kann nicht gelöscht werden: {}
+one scanned run per column needed	Je Spalte wird ein gescannter Lauf benötigt
 # batch/samples.rs
 the table is empty	Die Tabelle ist leer
 no column {}; the table has {}	Keine Spalte {}; die Tabelle hat {}

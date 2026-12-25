@@ -18,7 +18,7 @@ use md_core::batch::{
     run_study, table,
 };
 use md_core::batch::{
-    ExportEntry, ExportOptions, ExportPart, cell_ions, edited_runs, export_set, hit_index, hit_list,
+    ExportOptions, ExportPart, cell_ions, edited_runs, export_set, hit_index, hit_list, save_set,
 };
 use md_core::library::LibraryCompound;
 use md_core::mid::frag_export;
@@ -1282,16 +1282,7 @@ fn export_button(ui: &mut egui::Ui, t: &Table, ex: &Export) -> Option<Msg> {
     })
 }
 
-/// Removes an older file next to an export that would not match the new results file; only a
-/// file that is there but cannot be removed is an error (a script would read its old numbers).
-fn remove_stale(path: &Path) -> std::io::Result<Option<PathBuf>> {
-    match std::fs::remove_file(path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-        _ => Ok(None),
-    }
-}
-
-/// Writes the files of the export next to the results CSV `p` (built by `md_core::batch::export_set`);
+/// Writes the files of the export next to the results CSV `p` (`md_core::batch::export_set`);
 /// the note names what was saved and what could not be.
 fn save_results(p: &Path, t: &Table, ex: &Export) -> std::io::Result<Msg> {
     let runs: Option<Vec<&RunResult>> = ex.ions.then(|| {
@@ -1307,35 +1298,18 @@ fn save_results(p: &Path, t: &Table, ex: &Export) -> std::io::Result<Msg> {
         group_stats: ex.group_stats,
         blank: ex.blank,
     };
-    let mut saved = vec![p.display().to_string()];
-    let mut failed = Vec::new();
-    for entry in export_set(t, p, &options) {
-        let (part, written) = match entry {
-            ExportEntry::File(f) => {
-                let written = match f.contents {
-                    Ok(bytes) => write_file(&f.path, bytes, f.text_cols, ex).map(Some),
-                    Err(e) => {
-                        // A failed export must not leave the last export's numbers behind.
-                        let _ = remove_stale(&f.path);
-                        Err(e)
-                    }
-                };
-                (f.part, written)
-            }
-            ExportEntry::Stale(part, path) => (part, remove_stale(&path)),
-        };
-        match (part, written) {
-            (ExportPart::Results, Err(e)) => return Err(e),
-            (_, Ok(Some(path))) => saved.push(path.display().to_string()),
-            (_, Ok(None)) => {}
-            (part, Err(e)) => {
-                let what = part_name(part);
-                failed.push(msg!("{what}: {e}", "{what}: {e}"));
-            }
-        }
-    }
+    let saved = save_set(export_set(t, p, &options), ex.excel_de)?;
+    let written: Vec<String> = (saved.written.iter())
+        .map(|p| p.display().to_string())
+        .collect();
+    let failed: Vec<Msg> = (saved.failed.into_iter())
+        .map(|(part, _, e)| {
+            let what = part_name(part);
+            msg!("{what}: {e}", "{what}: {e}")
+        })
+        .collect();
     Ok(Msg::new(|| {
-        let mut text = tf!("Saved {}", "Gespeichert: {}", saved.join(", "));
+        let mut text = tf!("Saved {}", "Gespeichert: {}", written.join(", "));
         if !failed.is_empty() {
             let failed: Vec<&str> = failed.iter().map(|m| &**m).collect();
             text += &tf!(
@@ -1357,24 +1331,6 @@ fn part_name(part: ExportPart) -> Msg {
         ExportPart::Settings => msg!("settings", "Einstellungen"),
         ExportPart::Ions => msg!("quant ions", "Quant-Ionen"),
     }
-}
-
-/// Writes one export file; the German spreadsheet variant converts the text first.
-fn write_file(
-    path: &Path,
-    bytes: Vec<u8>,
-    text_cols: usize,
-    ex: &Export,
-) -> std::io::Result<PathBuf> {
-    let bytes = match ex.excel_de {
-        true => {
-            let text = String::from_utf8(bytes).map_err(std::io::Error::other)?;
-            md_core::csv::to_excel_de(&text, text_cols).into_bytes()
-        }
-        false => bytes,
-    };
-    std::fs::write(path, bytes)?;
-    Ok(path.to_path_buf())
 }
 
 /// The table as the user's edits and the normalisation leave it: runs are removed and moved

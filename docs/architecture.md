@@ -527,21 +527,27 @@ cargo run --release -p md-cli -- --library lib.msl --settings algorithms.setting
     --replicates '^(.+)_\d+\.cdf$' -j 8 -o table.csv study/*.cdf
 ```
 
-Runs are `.cdf`/`.nc` or old `.bin` files (shell globs expand them). `--settings` is the old settings file
+Runs are `.cdf`/`.nc` or old `.bin` files (shell globs expand them; under Windows, where the shells do not, md-cli
+expands `*` and `?` in the file name itself). `--settings` is the old settings file
 (`GcmsSettings::from_bytes`): its `AN_*`/`LS_*` values drive peak detection, deconvolution and search, its
 `QUANT_*` values are the quant defaults, which `--ions`, `--min-dist` and `--quality-cutoff` override.
 `--replicates`, `--min-reproducibility`, `--min-ions`, `--min-sn`, `--max-discrepancy` and `--exclude-ions`
 (`QUANT_EXCL_IONS`) are the batch window's filters; `--untargeted`, `--rescan` and
 `--shift-reference` (needs `-c`; `--shift-cutoff`) switch on the passes above. The CSV is
 `Table::write_csv` (UTF-8 with byte order mark for Excel, `Substance,RT_s,Quant_ions,<run>...`, empty cell = not
-quantified; names that start with `=`, `+`, `-` or `@` get a leading `'`); with replicate groups, `-o FILE`
-and the app's export also write `FILE.groups.csv` (`Run,Group`, `Table::write_groups_file`) and
-`FILE.groupstats.csv` (`Table::write_group_stats_file`: per group `Mean_`, `Rel_Std_Err_`, `Hits_` and with a group
+quantified; names that start with `=`, `+`, `-` or `@` get a leading `'`, names with `,`, `;`, a tab, a quote or a line
+break are quoted: `csv::text_cell`, the one rule of every CSV export); with replicate groups, `-o FILE`
+and the app's export also write `FILE.groups.csv` (`Run,Group`, `Table::write_groups_csv`) and
+`FILE.groupstats.csv` (`Table::write_group_stats_csv`: per group `Mean_`, `Rel_Std_Err_`, `Hits_` and with a group
 `BLANK` (the app: the group named in "Blank group"; md-cli: `BLANK`) `P_blank_`, last `P_ANOVA`, unrounded, empty = not defined; the same numbers as the "Group statistics" view,
 which takes them from `Table::group_stats`; the app writes it not for z-scores, #222; the old `exportData` writes the shown table cell by cell, so its group
 view had the p-value column too, #222); `-o FILE` always
 writes `FILE.settings.csv` and, with `--ion-integrals`, `FILE.ions.csv` (see "Details behind a cell"); progress and
-failed runs go to stderr, and the exit code is 2 if the table is complete except for unreadable runs.
+failed runs go to stderr, and the exit code is 2 if the table is written but some runs could not be read or a file
+next to it could not be written (it is named, and an old version of it removed). Any other error is exit code 1 and
+writes no table, also when no run at all could be read. The app and md-cli build the files with `batch::export_set` and
+write them with `batch::save_set`. Before the scan md-cli checks the `--replicates` pattern, that every file can be
+written, and that none of them is one of its inputs (compared by real path); old files are replaced only after the scan.
 The default CSV format (`,` and decimal points) never changes, so scripts keep working; a spreadsheet with German
 locale reads `.` as thousands mark (`293.808` becomes 293808, #249). `--excel-de` (the app: "Excel (German)")
 rewrites every file of the export with `csv::to_excel_de`: `;` separators and decimal commas in the number

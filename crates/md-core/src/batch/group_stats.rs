@@ -102,25 +102,6 @@ impl Table {
         }
         w.flush()
     }
-
-    /// Writes the group statistics next to the results CSV `csv` (`group_stats_path`) and returns
-    /// that file; without replicate groups an old file of that name is removed and there is none.
-    pub fn write_group_stats_file(
-        &self,
-        csv: &Path,
-        blank: Option<&str>,
-    ) -> io::Result<Option<PathBuf>> {
-        let path = group_stats_path(csv);
-        if !self.has_groups() {
-            return match std::fs::remove_file(&path) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-                _ => Ok(None),
-            };
-        }
-        let f = io::BufWriter::new(std::fs::File::create(&path)?);
-        self.write_group_stats_csv(blank, f)?;
-        Ok(Some(path))
-    }
 }
 
 #[cfg(test)]
@@ -182,23 +163,5 @@ mod tests {
         let text = String::from_utf8(out).unwrap();
         assert!(!text.contains("P_blank"), "{text}");
         assert!(text.lines().next().unwrap().ends_with(",P_ANOVA"));
-    }
-
-    #[test]
-    fn the_file_is_written_with_groups_only() {
-        let dir = std::env::temp_dir().join(format!("md-core-gstats-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let csv = dir.join("r.csv");
-        let t = table();
-        let p = t.write_group_stats_file(&csv, None).unwrap().unwrap();
-        assert_eq!(p, dir.join("r.groupstats.csv"));
-        let ungrouped = Table {
-            groups: vec![String::new(); 9],
-            ..t
-        };
-        // An old file would be read by a script as the statistics of this table.
-        assert_eq!(ungrouped.write_group_stats_file(&csv, None).unwrap(), None);
-        assert!(!p.exists());
-        std::fs::remove_dir_all(&dir).ok();
     }
 }
