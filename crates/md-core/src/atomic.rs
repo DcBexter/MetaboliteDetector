@@ -2,21 +2,27 @@
 //! so a failed write or a crash leaves the old file whole. Limits: docs/architecture.md, "Spectrum normalisation and export".
 
 use std::fs::{self, File, OpenOptions, Permissions};
-use std::io::{self, BufWriter, Write};
+use std::io::{self, BufWriter, Seek, Write};
+#[cfg(windows)]
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
+
+#[cfg(windows)]
+const FILE_SHARE_READ: u32 = 1;
 
 /// `std::fs::write`, but all or nothing.
 pub fn write(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> {
     write_with(path, |w| w.write_all(bytes.as_ref()))
 }
 
-/// Replaces `path` with what `fill` writes once all of it is on disk; if anything fails, `path` is
-/// as it was, or the error names the file with the new contents. A symlink stays a link to the new
-/// contents, and an existing file keeps its rights: one that is read-only or locked is an error.
+/// Replaces `path` with what `fill` writes once all of it is on disk; if `fill` fails, `path` is as it
+/// was. A symlink stays a link to the new contents. An existing file keeps its rights, and who may not
+/// read it cannot read the new contents on their way either; one that is read-only or locked is an error.
 ///
-/// Not kept: the owner, other hard links, Unix ACLs, and a symlink to nothing (it becomes the file).
+/// Not kept: the owner (on Unix also the group), other hard links, Unix ACLs, and a symlink to nothing
+/// (it becomes the file).
 pub fn write_with(
     path: impl AsRef<Path>,
     fill: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>,
@@ -28,80 +34,58 @@ pub fn write_with(
         Old::Missing => None,
     };
     let target = behind_link(path);
-    let (part, file) = new_part(&target)?;
-    let exists = rights.is_some();
+    let in_place = cfg!(windows) && rights.is_some();
+    let (part, file) = new_part(&target, rights)?;
     let write = || {
-        if let Some(rights) = rights {
-            // Best effort: some file systems (FAT) keep no rights.
-            file.set_permissions(rights).ok();
-        }
+        let file = filled(file, fill)?;
         // Synced before the rename, so a crash cannot leave an empty file under the real name.
-        filled(file, fill)?.sync_all()?;
-        match exists {
-            true => replace(&part, &target),
-            false => fs::rename(&part, &target),
+        file.sync_all()?;
+        match &part {
+            Some(part) => match fs::rename(part, &target) {
+                Err(_) if in_place => overwrite(file, &target),
+                done => done,
+            },
+            None => overwrite(file, &target),
         }
     };
-    write().inspect_err(|_| {
-        fs::remove_file(&part).ok();
-    })
+    let done = write();
+    if let Some(part) = part {
+        remove(&part);
+    }
+    done
 }
 
-/// Puts `part` in the place of the file `target`, which keeps its rights.
-#[cfg(not(windows))]
-use std::fs::rename as replace;
-
-/// Puts `part` in the place of the file `target`, which keeps its rights (ACL), creation time and
-/// alternate streams; a rename would give it those of a new file in the folder.
-#[cfg(windows)]
-fn replace(part: &Path, target: &Path) -> io::Result<()> {
-    let names = target.to_str().zip(part.to_str());
-    if names.is_some_and(|(target, part)| {
-        winsafe::ReplaceFile(target, part, None, winsafe::co::REPLACEFILE::default()).is_ok()
-    }) {
-        return Ok(());
+/// Writes `new` into the file `target`: for one that another program has open, or that has rights a new
+/// file cannot get. A crash or a lost drive in here can leave it half written.
+fn overwrite(mut new: File, target: &Path) -> io::Result<()> {
+    let mut options = OpenOptions::new();
+    #[cfg(windows)]
+    options.share_mode(FILE_SHARE_READ); // no second writer at the same time
+    let mut to = open(options.write(true), target)?;
+    let size = new.metadata()?.len();
+    // Room for all of it first, so that a full disk is an error before the old contents are touched.
+    if to.metadata()?.len() < size {
+        to.set_len(size)?;
     }
-    // Some file systems cannot do that (network drives), nor can a file another program is reading.
-    // Then `target` is overwritten in place, from a file that stays until all of it is written. Under
-    // a name of its own: a `.part` is a leftover that may be deleted.
-    let new = part.with_extension("new");
-    fs::rename(part, &new)?;
-    overwrite(&new, target).map_err(|e| {
-        let text = format!("{e}. The new contents are in {}", new.display());
-        io::Error::new(e.kind(), text)
-    })?;
-    fs::remove_file(&new).ok();
-    Ok(())
-}
-
-#[cfg(windows)]
-fn overwrite(new: &Path, target: &Path) -> io::Result<()> {
-    use std::os::windows::fs::OpenOptionsExt;
-    const FILE_SHARE_READ: u32 = 1;
-    // A half-done replacement can have taken `target` away.
-    if !target.try_exists()? {
-        return fs::rename(new, target);
-    }
-    let mut from = File::open(new)?;
-    // No second writer at the same time.
-    let mut to = open(
-        OpenOptions::new().write(true).share_mode(FILE_SHARE_READ),
-        target,
-    )?;
-    to.set_len(0)?;
-    io::copy(&mut from, &mut to)?;
+    new.rewind()?;
+    io::copy(&mut new, &mut to)?;
+    to.set_len(size)?;
     to.sync_all()
 }
 
-/// Whether [`write`] could write `path` now, without touching it: for a caller with long work to do first.
+/// Whether [`write`] could write `path` now, without changing it: for a caller with long work to do first.
 pub fn check(path: impl AsRef<Path>) -> io::Result<()> {
     let path = path.as_ref();
-    if let Old::Device(_) = old(path)? {
-        return Ok(());
+    let rights = match old(path)? {
+        Old::Device(_) => return Ok(()),
+        Old::File(_) if cfg!(windows) => return Ok(()), // written in place if need be
+        Old::File(rights) => Some(rights),
+        Old::Missing => None,
+    };
+    if let (Some(part), _) = new_part(&behind_link(path), rights)? {
+        remove(&part);
     }
-    let (part, file) = new_part(&behind_link(path))?;
-    drop(file);
-    fs::remove_file(part)
+    Ok(())
 }
 
 /// Whether `name` is a file [`write_with`] left behind when the program was killed; the name it
@@ -155,16 +139,102 @@ fn behind_link(path: &Path) -> PathBuf {
         .unwrap_or_else(|| path.to_path_buf())
 }
 
-/// A new file beside `target`, never an existing one: a foreign or leftover `.part` stays as it is.
-/// Each name is used once, so nobody cleans up the file of another write.
-fn new_part(target: &Path) -> io::Result<(PathBuf, File)> {
+/// An empty file for the new contents of `target`, which has `rights` if it exists: no one who may not
+/// read `target` can read this file. Its path if it can take the place of `target` by a rename.
+#[cfg(not(windows))]
+fn new_part(target: &Path, rights: Option<Permissions>) -> io::Result<(Option<PathBuf>, File)> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    if let Some(rights) = &rights {
+        options.mode(rights.mode());
+    }
+    let (part, file) = beside(target, |p| options.open(p))?;
+    if let Some(rights) = rights {
+        // What the umask took away. Best effort: some file systems (FAT) keep no rights.
+        file.set_permissions(rights).ok();
+    }
+    Ok((Some(part), file))
+}
+
+/// An empty file for the new contents of `target`, which has `rights` if it exists: no one who may not
+/// read `target` can read this file. Its path if it can take the place of `target` by a rename.
+#[cfg(windows)]
+fn new_part(target: &Path, rights: Option<Permissions>) -> io::Result<(Option<PathBuf>, File)> {
+    if rights.is_none() || !has_acls(target) {
+        // The rights of the folder.
+        return beside(target, |p| File::create_new(p)).map(|(part, file)| (Some(part), file));
+    }
+    if let Some((part, file)) = twin(target) {
+        return Ok((Some(part), file));
+    }
+    const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+    let mut hidden = OpenOptions::new();
+    hidden.read(true).write(true).create_new(true);
+    // Nobody else can open it, and it is gone with this program.
+    (hidden.share_mode(0)).custom_flags(FILE_FLAG_DELETE_ON_CLOSE);
+    let (_, file) = beside(&std::env::temp_dir().join("md"), |p| hidden.open(p))?;
+    Ok((None, file))
+}
+
+/// An empty file beside `target` with its rights (ACL), creation time and alternate streams, open for
+/// this program only. `ReplaceFileW` gives them to the file that takes the place of another, here of a
+/// second name (hard link) of `target`, which itself stays as it is.
+#[cfg(windows)]
+fn twin(target: &Path) -> Option<(PathBuf, File)> {
+    const DELETE: u32 = 0x1_0000;
+    const FILE_SHARE_DELETE: u32 = 4;
+    // Who may not delete `target` could not get rid of its second name.
+    drop(open(OpenOptions::new().access_mode(DELETE), target).ok()?);
+    let (empty, file) = beside(target, |p| File::create_new(p)).ok()?;
+    drop(file);
+    let (part, ()) = (beside(target, |p| fs::hard_link(target, p)))
+        .inspect_err(|_| remove(&empty))
+        .ok()?;
+    let own = || {
+        winsafe::ReplaceFile(part.to_str()?, empty.to_str()?, None, Default::default()).ok()?;
+        // An error if anyone has opened it when it still had the rights of the folder.
+        let mut only_here = OpenOptions::new();
+        (only_here.read(true).write(true)).share_mode(FILE_SHARE_DELETE);
+        open(&only_here, &part).ok()
+    };
+    let file = own();
+    if file.is_none() {
+        remove(&empty);
+        remove(&part);
+    }
+    Some((part, file?))
+}
+
+/// Whether files on the drive of `path` have rights of their own; not so on FAT and exFAT (USB sticks).
+#[cfg(windows)]
+fn has_acls(path: &Path) -> bool {
+    let mut flags = winsafe::co::FILE_VOL::default();
+    let known = path.to_str().is_some_and(|path| {
+        winsafe::GetVolumePathName(path)
+            .and_then(|root| {
+                winsafe::GetVolumeInformation(Some(&root), None, None, None, Some(&mut flags), None)
+            })
+            .is_ok()
+    });
+    !known || flags.has(winsafe::co::FILE_VOL::PERSISTENT_ACLS)
+}
+
+fn remove(part: &Path) {
+    fs::remove_file(part).ok();
+}
+
+/// What `make` makes under a new name beside `target`, never under an existing one: a foreign or
+/// leftover `.part` stays as it is. Each name is used once, so nobody cleans up the file of another write.
+fn beside<T>(target: &Path, make: impl Fn(&Path) -> io::Result<T>) -> io::Result<(PathBuf, T)> {
     loop {
         let n = NEXT_PART.fetch_add(1, Relaxed);
         let mut part = target.as_os_str().to_owned();
         part.push(format!(".{}-{n}.part", std::process::id()));
-        match OpenOptions::new().write(true).create_new(true).open(&part) {
+        let part = PathBuf::from(part);
+        match make(&part) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            file => return Ok((part.into(), file?)),
+            made => return made.map(|made| (part, made)),
         }
     }
 }
@@ -297,9 +367,29 @@ mod tests {
                 None => icacls(&file, &[]),
             };
             assert_eq!(rights.contains("(I)"), right.is_none(), "{rights}");
+            let stream = dir.join(format!("{name}:note"));
+            fs::write(&stream, "kept").unwrap();
             let created = fs::metadata(&file).unwrap().created().unwrap();
-            write(&file, "new").unwrap();
+            write_with(&file, |w| {
+                w.write_all(b"new")?;
+                w.flush()?;
+                // The rights are there before the contents, and until the end nobody else reads them.
+                match names(&dir).iter().find(|n| leftover_of(n) == Some(name)) {
+                    Some(part) => {
+                        let part = dir.join(part);
+                        let shown = rights.replace(file.to_str().unwrap(), part.to_str().unwrap());
+                        let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+                        assert_eq!(words(&icacls(&part, &[])), words(&shown));
+                        assert_eq!(File::open(&part).unwrap_err().raw_os_error(), Some(32));
+                    }
+                    // Without the right to delete, unless the folder gives it.
+                    None => assert_eq!(name, "c.csv"),
+                }
+                Ok(())
+            })
+            .unwrap();
             assert_eq!(fs::read(&file).unwrap(), b"new");
+            assert_eq!(fs::read(&stream).unwrap(), b"kept");
             assert_eq!(icacls(&file, &[]), rights);
             assert_eq!(fs::metadata(&file).unwrap().created().unwrap(), created);
             icacls(&file, &["/reset"]); // so that it can be deleted
@@ -308,31 +398,97 @@ mod tests {
         fs::remove_dir_all(dir).ok();
     }
 
-    /// A file another program has open can be written, but not replaced.
+    /// A file another program reads can be written, but not replaced; one it writes is an error.
     #[cfg(windows)]
     #[test]
-    fn an_open_file_is_overwritten_or_the_new_contents_stay() {
-        use std::os::windows::fs::OpenOptionsExt;
+    fn an_open_file_is_overwritten_or_stays() {
         const READ_AND_WRITE: u32 = 3;
         let dir = dir("open");
         let file = dir.join("a.csv");
         fs::write(&file, "old and longer").unwrap();
         let open =
             |options: &mut OpenOptions| options.share_mode(READ_AND_WRITE).open(&file).unwrap();
-        let reader = open(OpenOptions::new().read(true));
-        write(&file, "new").unwrap();
-        drop(reader);
-        assert_eq!(fs::read(&file).unwrap(), b"new");
-        assert_eq!(names(&dir), ["a.csv"]);
+        for new in ["new", "new and much longer"] {
+            let reader = open(OpenOptions::new().read(true));
+            write_with(&file, |w| {
+                w.write_all(new.as_bytes())?;
+                w.flush()?;
+                assert_eq!(
+                    names(&dir),
+                    ["a.csv"],
+                    "nothing with the rights of the folder"
+                );
+                let temp = std::env::temp_dir();
+                let hidden = format!("md.{}-", std::process::id());
+                let mut hidden = names(&temp).into_iter().filter(|n| n.starts_with(&hidden));
+                let hidden = hidden.next().expect("the new contents");
+                assert!(File::open(temp.join(hidden)).is_err());
+                Ok(())
+            })
+            .unwrap();
+            drop(reader);
+            assert_eq!(fs::read_to_string(&file).unwrap(), new);
+        }
 
-        let writer = open(OpenOptions::new().write(true));
-        let error = write(&file, "newer").unwrap_err().to_string();
-        drop(writer);
-        assert_eq!(fs::read(&file).unwrap(), b"new");
-        let kept = names(&dir).pop().unwrap();
-        assert!(error.contains(&kept), "{error}");
-        assert_eq!(leftover_of(&kept), None, "nobody deletes it");
-        assert_eq!(fs::read(dir.join(&kept)).unwrap(), b"newer");
+        // Opened by the other program only while the new contents are written.
+        for (new, options) in [
+            ("newer", OpenOptions::new().read(true)),
+            ("lost", OpenOptions::new().write(true)),
+        ] {
+            let mut other = None;
+            let done = write_with(&file, |w| {
+                other = Some(open(options));
+                w.write_all(new.as_bytes())
+            });
+            assert_eq!(done.is_ok(), new == "newer", "{done:?}");
+            drop(other);
+            assert_eq!(fs::read(&file).unwrap(), b"newer");
+            assert_eq!(names(&dir), ["a.csv"]);
+        }
+        fs::remove_dir_all(dir).ok();
+    }
+
+    /// `ReplaceFileW` cannot do such a path.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_with_a_long_path_is_overwritten() {
+        let dir = dir("long");
+        let deep = dir.join("d".repeat(150)).join("d".repeat(150));
+        fs::create_dir_all(&deep).unwrap();
+        let file = deep.join("a.csv");
+        for text in ["old", "new"] {
+            write(&file, text).unwrap();
+            assert_eq!(fs::read_to_string(&file).unwrap(), text);
+            assert_eq!(names(&deep), ["a.csv"]);
+        }
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_locked_for_a_moment_is_waited_for() {
+        use std::time::Instant;
+        let dir = dir("wait");
+        let file = dir.join("a.csv");
+        fs::write(&file, "old").unwrap();
+        let lock = || OpenOptions::new().read(true).share_mode(0).open(&file);
+        let locked = lock().unwrap();
+        let start = Instant::now();
+        assert_eq!(write(&file, "new").unwrap_err().raw_os_error(), Some(32));
+        assert!(start.elapsed() >= Duration::from_millis(100));
+        drop(locked);
+        // On a busy machine the lock can last longer than the wait, but not every time.
+        let written = (0..20).any(|_| {
+            let locked = lock().unwrap();
+            std::thread::scope(|s| {
+                s.spawn(move || {
+                    std::thread::sleep(Duration::from_millis(30));
+                    drop(locked);
+                });
+                write(&file, "new").is_ok()
+            })
+        });
+        assert!(written);
         fs::remove_dir_all(dir).ok();
     }
 
@@ -368,7 +524,14 @@ mod tests {
         fs::write(&file, "old").unwrap();
         fs::set_permissions(&file, Permissions::from_mode(0o640)).unwrap();
         symlink("real.csv", &link).unwrap();
-        write(&link, "new").unwrap();
+        write_with(&link, |w| {
+            // The new contents never have wider rights than the old ones.
+            let part = names(&dir).into_iter().find(|n| leftover_of(n).is_some());
+            let part = fs::metadata(dir.join(part.unwrap())).unwrap();
+            assert_eq!(part.permissions().mode() & 0o777, 0o640);
+            w.write_all(b"new")
+        })
+        .unwrap();
         assert!(link.is_symlink());
         assert_eq!(fs::read(&file).unwrap(), b"new");
         assert_eq!(

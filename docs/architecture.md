@@ -909,16 +909,25 @@ a new `<name>.<pid>-<n>.part` beside the target, synced to disk and put in its p
 leaves the old file whole. A symlink stays a link, the rights of an existing file stay, and a read-only or locked
 file is an error instead of being replaced. Only eframe's own `app.ron` is not written this way (see `persist.rs`).
 
-- **Windows:** an existing file is exchanged with `ReplaceFileW`, which keeps its ACL, creation time and alternate
-  streams; a rename gives it the rights of the folder. `unsafe` is forbidden in the workspace, so the call comes from
-  `winsafe` (MIT, no dependencies, feature `kernel` only). Where the exchange fails (some network drives, a file
-  another program is reading, no right to delete, a path over 260 characters), the finished `.part` becomes `.new` and
-  its contents are written into the old file; `.new` is deleted once that is on disk. After an error or a crash in this
-  step the old file may be half written, but `.new` holds all of the new contents and the error names it.
-- **Unix:** a rename with the mode of the old file.
-- **Not kept:** the owner (it becomes the user who writes), other hard links (they keep the old contents), ACLs and
-  extended attributes on Unix. A symlink to a missing file is replaced by the file.
-- **After a crash** or a kill the `.part` stays; nothing but "Export all runs" clears it, for `.cdf` files in its folder.
+- **Windows:** a new file has the rights (ACL) of its folder, and a rename keeps them. So when a file is replaced, its
+  `.part` gets the ACL, creation time and alternate streams of the old file while it is still empty, and no other
+  program can open it until it is in place. `ReplaceFileW` copies them: the `.part` starts as a second name (hard link)
+  of the old file, and an empty file takes the place of that name; the old file itself is not touched. `unsafe` is
+  forbidden in the workspace, so the call comes from `winsafe` (MIT, no dependencies, feature `kernel` only). FAT and
+  exFAT have no ACLs; there a plain `.part` is renamed.
+- **Written in place (Windows):** a file that another program reads without allowing its replacement, that the user may
+  not delete, on a drive without hard links or with a path over 260 characters. The new contents first go to a file in
+  the user's temp folder that no other program can open and that Windows deletes when it is closed, also after a kill.
+  The space is reserved before the first old byte is overwritten, so a full disk changes nothing. A crash or a lost
+  network drive during this last copy leaves the old file half written, and the new contents have to be saved again.
+  If the other program does not allow writing either, saving is an error, the old file stays and nothing is left over.
+- **Unix:** a rename; the `.part` is created with the mode of the old file.
+- **Not kept:** the owner (it becomes the user who writes; on Unix also the group, so a mode like 0640 then holds for the
+  main group of that user), other hard links (they keep the old contents), ACLs and extended attributes on Unix. A
+  symlink to a missing file is replaced by the file.
+- **After a crash** or a kill the `.part` stays, with the rights of the file it was meant for; nothing but "Export all
+  runs" clears it, for `.cdf` files in its folder. If only the power fails, the file in the temp folder can stay too. If
+  `ReplaceFileW` stops halfway, a second name of the old file can stay (`<name>~RF….TMP`); it can be deleted.
 - Two programs that write the same file at once: one of them wins with its whole file; the other may get an error.
 
 ## Component panel and spectrum comparison
