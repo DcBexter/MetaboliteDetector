@@ -944,8 +944,12 @@ fn the_run_list_grows_with_the_runs() {
         run.analysis = crate::settings::Analysis::new(h.state().settings.key());
         h.state_mut().runs.push(run);
     };
-    // Every row has one close button; only rows in view are drawn.
-    let shown = |h: &Harness<'_, App>| h.query_all_by_label("×").count();
+    // Every row has one close button, and the list below starts where the runs end.
+    let shown = |h: &Harness<'_, App>| {
+        let end = h.get_by_label("Component list").rect().min.y;
+        let rows = h.query_all_by_label("×");
+        rows.filter(|n| n.rect().max.y <= end).count()
+    };
     add(&mut h, 0);
     h.run_steps(4);
     assert_eq!(shown(&h), 1);
@@ -953,5 +957,5 @@ fn the_run_list_grows_with_the_runs() {
         add(&mut h, i);
     }
     h.run_steps(4);
-    assert!((8..15).contains(&shown(&h)), "{} rows drawn", shown(&h));
+    assert!((8..15).contains(&shown(&h)), "{} rows in view", shown(&h));
 }

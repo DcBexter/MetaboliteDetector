@@ -216,6 +216,8 @@ Small, quiet corners: 4 px on static widgets, 6 px on controls, windows and menu
 
 ### Lists and tables
 - Run list rows: visibility checkbox, colour swatch, selectable name, close button; full path on hover.
+- A scrolling list draws only the rows in view, but all of them while the keyboard focus is in it or a
+  screen reader listens, and scrolls to the row with the focus (`layout::rows`).
 - Component list: a virtualised `TableBuilder` with sortable headers; a click or ↑/↓ selects a row,
   and the selection scrolls into view.
 - Tables: striped `Grid`, `strong` header row, numbers with fixed decimals.

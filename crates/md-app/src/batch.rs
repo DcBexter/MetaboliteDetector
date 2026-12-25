@@ -366,34 +366,33 @@ fn manual_groups_row(
             {
                 manual.clear();
             }
-            let height = ui.text_style_height(&egui::TextStyle::Body) + 8.0;
-            egui::ScrollArea::vertical()
-                .id_salt("manual groups list")
-                .max_height(200.0)
-                .show_rows(ui, height, paths.len(), |ui, rows| {
-                    for path in &paths[rows] {
-                        let name = path.file_name().unwrap_or_default().to_string_lossy();
-                        let key = path_key(path);
-                        let mut text = manual.get(&key).cloned().unwrap_or_default();
-                        ui.horizontal(|ui| {
-                            let label = ui.label(name.as_ref());
-                            let edit = crate::style::line_edit(&mut text)
-                                .desired_width(100.0)
-                                .hint_text(hint_text(
-                                    table.get(&run_key(&name)),
-                                    has_pattern,
-                                    !table.is_empty(),
-                                ));
-                            if ui.add(edit).labelled_by(label.id).changed() {
-                                if text.trim().is_empty() {
-                                    manual.remove(&key);
-                                } else {
-                                    manual.insert(key, text);
-                                }
+            let height = crate::layout::button_height(ui);
+            let area =
+                (egui::ScrollArea::vertical().id_salt("manual groups list")).max_height(200.0);
+            crate::layout::rows(area, ui, height, paths.len(), |ui, rows| {
+                for path in &paths[rows] {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    let key = path_key(path);
+                    let mut text = manual.get(&key).cloned().unwrap_or_default();
+                    ui.horizontal(|ui| {
+                        let label = ui.label(name.as_ref());
+                        let edit = crate::style::line_edit(&mut text)
+                            .desired_width(100.0)
+                            .hint_text(hint_text(
+                                table.get(&run_key(&name)),
+                                has_pattern,
+                                !table.is_empty(),
+                            ));
+                        if ui.add(edit).labelled_by(label.id).changed() {
+                            if text.trim().is_empty() {
+                                manual.remove(&key);
+                            } else {
+                                manual.insert(key, text);
                             }
-                        });
-                    }
-                });
+                        }
+                    });
+                }
+            });
         });
     ui.end_row();
 }
@@ -2410,6 +2409,23 @@ mod tests {
                 })
             })
             .collect()
+    }
+
+    /// Each run has its group field within reach of a screen reader, also those out of view.
+    #[test]
+    fn every_run_has_its_group_field() {
+        use egui_kittest::kittest::{Queryable, by};
+        let paths: Vec<PathBuf> = (0..40).map(|i| format!("run_{i:02}.cdf").into()).collect();
+        let mut manual = SampleGroups::default();
+        let mut h = egui_kittest::Harness::builder()
+            .with_context_setup(crate::style::apply)
+            .build_ui(|ui| {
+                manual_groups_row(ui, &mut manual, &SampleGroups::default(), false, &paths);
+            });
+        h.get_by_label("0 of 40 runs set").click();
+        h.run();
+        let fields = by().role(egui::accesskit::Role::TextInput);
+        assert_eq!(h.get_all(fields).count(), 40);
     }
 
     #[test]

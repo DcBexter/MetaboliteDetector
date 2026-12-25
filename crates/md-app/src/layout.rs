@@ -187,6 +187,73 @@ pub fn fitting_title(ui: &egui::Ui, room: f32, titles: &[String]) -> String {
     cut
 }
 
+/// Height of a row whose tallest control is a button, a selectable name or a text field.
+pub fn button_height(ui: &egui::Ui) -> f32 {
+    let s = ui.spacing();
+    let button = ui.text_style_height(&egui::TextStyle::Button) + 2.0 * s.button_padding.y;
+    button.max(s.interact_size.y)
+}
+
+/// A scrolling list of `count` rows of `height` (without the spacing) that draws only those in view, but
+/// all while Tab moves the focus, a row has it or a screen reader listens: a row that is not drawn
+/// cannot be reached, and it loses the focus. A row that gets the focus scrolls into view.
+/// Tables (`egui_extras`) do not do this: every cell of theirs takes the focus.
+pub fn rows(
+    area: egui::ScrollArea,
+    ui: &mut egui::Ui,
+    height: f32,
+    count: usize,
+    add: impl FnOnce(&mut egui::Ui, std::ops::Range<usize>),
+) {
+    let pitch = height + ui.spacing().item_spacing.y;
+    let tab = ui.input(|i| i.key_pressed(egui::Key::Tab));
+    let reader = ui.ctx().has_accesskit_node(egui::accesskit_root_id());
+    // The focused control if it is drawn already in this pass.
+    let focus = |ui: &egui::Ui| {
+        let id = ui.memory(|m| m.focused())?;
+        let rect = (ui.ctx()).viewport(|v| v.this_pass.widgets.get(id).map(|w| w.rect));
+        rect.map(|r| (id, r))
+    };
+    area.show_viewport(ui, |ui, view| {
+        let state = ui.scope_id().with("focus in rows");
+        // Whether to draw every row, and the control in them that had the focus.
+        let (all, before): (bool, Option<egui::Id>) =
+            ui.data(|d| d.get_temp(state)).unwrap_or_default();
+        ui.set_height((pitch * count as f32 - ui.spacing().item_spacing.y).max(0.0));
+        let fit = (view.height() / pitch).ceil() as usize + 1;
+        let start = ((view.min.y / pitch) as usize).min(count.saturating_sub(fit));
+        let shown = match tab || all || reader {
+            true => 0..count,
+            false => start..count.min(start + fit),
+        };
+        let mut rect = ui.max_rect();
+        rect.min.y += shown.start as f32 * pitch;
+        rect.max.y = rect.min.y + shown.len() as f32 * pitch;
+        let elsewhere = focus(ui).is_some();
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            // The same ids whether or not the rows above are drawn.
+            ui.skip_ahead_auto_ids(shown.start);
+            let n = shown.len() as f32;
+            add(ui, shown);
+            // A wrong height would move the rows as soon as all of them are drawn.
+            let height = ui.min_rect().height() + ui.spacing().item_spacing.y;
+            debug_assert!(
+                (height / n - pitch).abs() < 0.1 || n == 0.0,
+                "{height} for {n} rows of {pitch}"
+            );
+        });
+        let inside = focus(ui).filter(|_| !elsewhere);
+        if let Some((id, rect)) = inside
+            && before != Some(id)
+        {
+            ui.scroll_to_rect(rect, None);
+        }
+        // Shift+Tab moves the focus only in the next frame, so that one draws every row, too.
+        let next = (tab || inside.is_some(), inside.map(|i| i.0));
+        ui.data_mut(|d| d.insert_temp(state, next));
+    });
+}
+
 /// Whether a focused control takes the arrow keys: a text field moves its cursor with them, and from
 /// every other one egui moves the focus to the neighbour. Only without focus (Escape gives it up) do
 /// they step through scans and components.

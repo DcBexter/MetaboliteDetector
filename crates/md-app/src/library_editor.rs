@@ -375,8 +375,9 @@ impl LibraryEditor {
             .collect();
         let (s, n) = (shown.len(), self.compounds.len());
         ui.label(tf!("{s} of {n} substances", "{s} von {n} Substanzen"));
-        let row = ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y;
-        egui::ScrollArea::vertical().show_rows(ui, row, shown.len(), |ui, rows| {
+        let row = layout::button_height(ui);
+        let area = egui::ScrollArea::vertical();
+        layout::rows(area, ui, row, shown.len(), |ui, rows| {
             for &i in &shown[rows] {
                 let c = &self.compounds[i];
                 let mut name = egui::RichText::new(&c.name);
