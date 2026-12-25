@@ -99,8 +99,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all --check
         if: steps.changes.outputs.rust && runner.os == 'Linux'
-      # Clippy runs on Linux only: no code is platform-specific. One build serves both the gate and Sonar,
-      # which imports the JSON report but does not run Clippy.
+      # Clippy runs on Linux only: little code is platform-specific, and `cfg(windows)` stays unlinted. One build serves
+      # both the gate and Sonar, which imports the JSON report but does not run Clippy.
       # Prints every warning and error, then fails like -D warnings if there was one or Clippy itself failed.
       - if: steps.changes.outputs.rust && runner.os == 'Linux'
         run: |
