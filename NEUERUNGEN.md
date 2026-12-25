@@ -1,3 +1,15 @@
+## Neu in 0.3.0
+
+- **Was ist neu:** Die Neuerungen aller Versionen stehen jetzt in einem großen Fenster im Programm. Ein Link darunter führt zu den Versionen im Internet.
+
+## New in 0.3.0
+
+- **What is new:** What changed in every version is now shown in a large window inside the program. A link below it leads to the versions on the web.
+
+## Für Entwickler
+
+- Der Menüpunkt „Was ist neu?“ öffnet das Fenster aus `rust_bausteine::update` statt der Seite auf GitHub.
+
 ## Neu in 0.2.6
 
 - **Kleine Fenster:** Passt ein Menü nicht ins Fenster, verdeckt es die Menüleiste nicht mehr. Mausrad und Pfeiltasten rollen bis zum letzten Eintrag.
