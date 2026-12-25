@@ -219,7 +219,7 @@ mod tests {
 
     #[test]
     fn small_files_load_together_and_large_ones_take_turns() {
-        let (gate, cancel) = (Gate::new(), Cancel::default());
+        let (gate, cancel, later) = (Gate::new(), Cancel::default(), Cancel::default());
         let small: Vec<_> = (0..100).map(|_| gate.enter(6 << 20, &cancel)).collect();
         std::thread::scope(|s| {
             let large = s.spawn(|| drop(gate.enter(2 * Gate::BYTES, &cancel)));
@@ -229,8 +229,20 @@ mod tests {
             let cancelled = Cancel::default();
             cancelled.cancel();
             drop(gate.enter(2 * Gate::BYTES, &cancelled));
+            // One that is cancelled while it waits stops waiting.
+            let waits = s.spawn(|| drop(gate.enter(2 * Gate::BYTES, &later)));
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(!waits.is_finished());
+            later.cancel();
+            let until = Instant::now() + Duration::from_secs(10);
+            while !waits.is_finished() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let (stopped, still) = (waits.is_finished(), !large.is_finished());
+            // Before the checks: a failed one would wait for these threads forever.
             drop(small);
             large.join().unwrap();
+            assert!(stopped && still, "{stopped} {still}");
         });
         assert_eq!(*gate.busy.lock().unwrap(), 0);
     }
