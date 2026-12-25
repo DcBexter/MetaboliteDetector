@@ -20,7 +20,7 @@ env:
   CARGO_TERM_COLOR: always
 jobs:
   version:
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-vorbereiten.yml@11a000904381c32b9431c609571d5e859f18a812 # v0.4.10
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-vorbereiten.yml@dd46b902b3f6edef7cf5cac56d61352e86810c08 # v0.4.12
     with:
       veroeffentlichen: ${{ inputs.veroeffentlichen == true }}
   build:
@@ -46,7 +46,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: DcBexter/rust-bausteine
-          ref: 11a000904381c32b9431c609571d5e859f18a812 # v0.4.10
+          ref: dd46b902b3f6edef7cf5cac56d61352e86810c08 # v0.4.12
           path: .gemeinsam
           persist-credentials: false
       # Installs the toolchain pinned in rust-toolchain.toml.
@@ -121,7 +121,9 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     permissions:
       contents: write # push the tag and create the release
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-release.yml@11a000904381c32b9431c609571d5e859f18a812 # v0.4.10
+      id-token: write # sign where each file was built
+      attestations: write # store that
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-release.yml@dd46b902b3f6edef7cf5cac56d61352e86810c08 # v0.4.12
     with:
       name: MetaboliteDetector
       tag: ${{ needs.version.outputs.tag }}
@@ -129,8 +131,9 @@ jobs:
     needs: [version, release]
     permissions:
       contents: write # push the merged news as a branch
-      pull-requests: write # the shared workflow asks for it, also with `pruefungen: ''`
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-aufraeumen.yml@11a000904381c32b9431c609571d5e859f18a812 # v0.4.10
+      pull-requests: write # open the pull request for it
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-aufraeumen.yml@dd46b902b3f6edef7cf5cac56d61352e86810c08 # v0.4.12
     with:
       tag: ${{ needs.version.outputs.tag }}
-      pruefungen: '' # main requires "CodeQL", which only a pull request opened by a person starts
+    secrets:
+      app-key: ${{ secrets.ABLAUF_APP_KEY }} # the GitHub App merges the pull request by itself
