@@ -14,11 +14,12 @@ pub use export::{group_stat, qt_g};
 
 pub use frag::{FragExport, frag_export, parse_fragments};
 pub use series::{
-    CompoundMid, Fragment, FragmentMid, Method, Mids, determine, fragments, intensities,
-    mid_library,
+    CompoundMid, Correction, Fragment, FragmentMid, Method, Mids, determine, fragments,
+    intensities, mid_library,
 };
 
 use crate::isotope::{Formula, IsotopeTable};
+use crate::job::Cancel;
 
 /// Widest fragment taken from library text or a `FRAG` feature: GC-MS spectra end near m/z 1000,
 /// so anything wider is a typo that would freeze the scan or the export.
@@ -45,13 +46,15 @@ fn normalize(v: &[f64]) -> Vec<f64> {
 /// Correction by the sum formula of the fragment (old `MIDSolver(vv, formula, calc, tracer, n)`).
 /// Column `k` of the design matrix is the natural pattern of the fragment with `k` tracer atoms
 /// replaced by the label (one atom fewer of `tracer` per column, never below 0), shifted by `k`.
-/// `size` is the number of shares (0 = one per measured ion). `None` for an empty spectrum.
+/// `size` is the number of shares (0 = one per measured ion). `None` for an empty spectrum
+/// or once `cancel` is set: with 1000 ions the fit takes seconds.
 pub fn correct_by_formula(
     labelled: &[f64],
     formula: &Formula,
     table: &IsotopeTable,
     tracer: Option<&str>,
     size: usize,
+    cancel: &Cancel,
 ) -> Result<Option<MidFit>, String> {
     if labelled.is_empty() {
         return Ok(None);
@@ -61,6 +64,9 @@ pub fn correct_by_formula(
     let mut atoms = formula.clone();
     let mut columns = Vec::with_capacity(cols);
     for k in 0..cols {
+        if cancel.is_cancelled() {
+            return Ok(None);
+        }
         if let Some(n) = tracer.filter(|_| k > 0).and_then(|t| atoms.get_mut(t)) {
             *n = n.saturating_sub(1);
         }
@@ -73,17 +79,19 @@ pub fn correct_by_formula(
                 .collect()
         })
         .collect();
-    Ok(Some(fit(&m, &normalize(labelled))))
+    Ok(fit(&m, &normalize(labelled), cancel))
 }
 
 /// Correction by unlabelled reference spectra of the same fragment (old `MIDSolver(vv, vv, double)`).
 /// Every pair (reference, labelled spectrum) adds one equation per ion: the labelled spectrum is
 /// the reference spectrum shifted by `k` for `k` labelled atoms. `m1` corrects the shifted `M+0`/`M+1`
-/// of the reference for the tracer's own natural heavy isotope (0 = off). `None` when either side is empty.
+/// of the reference for the tracer's own natural heavy isotope (0 = off). `None` when either side is empty
+/// or once `cancel` is set.
 pub fn correct_by_reference(
     labelled: &[Vec<f64>],
     unlabelled: &[Vec<f64>],
     m1: f64,
+    cancel: &Cancel,
 ) -> Option<MidFit> {
     let cols = labelled.first()?.len();
     unlabelled.first()?;
@@ -113,7 +121,7 @@ pub fn correct_by_reference(
             }
         }
     }
-    Some(fit(&m, &y))
+    fit(&m, &y, cancel)
 }
 
 /// Mean MID of replicates and `1.96 · sd / √n` (old `MIDSolver(vv)`). `None` without replicates.
@@ -142,10 +150,10 @@ pub fn replicate_mean(rows: &[Vec<f64>]) -> Option<MidFit> {
 }
 
 /// Ordinary least squares `m · x ≈ y` like `gsl_multifit_linear`, with R² and the 80 % two-sided
-/// (t at 0.9) confidence half widths of the old program.
-fn fit(m: &[Vec<f64>], y: &[f64]) -> MidFit {
+/// (t at 0.9) confidence half widths of the old program. `None` once `cancel` is set.
+fn fit(m: &[Vec<f64>], y: &[f64], cancel: &Cancel) -> Option<MidFit> {
     let (rows, cols) = (y.len(), m[0].len());
-    let (x, cov_diag, rss) = least_squares(m, y);
+    let (x, cov_diag, rss) = least_squares(m, y, cancel)?;
     let mean = y.iter().sum::<f64>() / rows as f64;
     let tss: f64 = y.iter().map(|v| (v - mean).powi(2)).sum();
     let cis = if rows > cols {
@@ -159,22 +167,26 @@ fn fit(m: &[Vec<f64>], y: &[f64]) -> MidFit {
     } else {
         vec![None; cols]
     };
-    MidFit {
+    Some(MidFit {
         mids: x,
         r2: Some(1.0 - rss / tss),
         cis,
-    }
+    })
 }
 
 /// Householder QR solution of `m · x ≈ y`: `x`, the diagonal of `(mᵀm)⁻¹` and the residual sum of
 /// squares. shortcut: no rank cutoff like GSL's SVD; a rank-deficient `m` gives non-finite values.
+/// Its two outer loops take almost the whole time of a wide fragment, so they look at `cancel`.
 // Matrix code: row and column indices read clearer than iterator chains.
 #[allow(clippy::needless_range_loop)]
-fn least_squares(m: &[Vec<f64>], y: &[f64]) -> (Vec<f64>, Vec<f64>, f64) {
+fn least_squares(m: &[Vec<f64>], y: &[f64], cancel: &Cancel) -> Option<(Vec<f64>, Vec<f64>, f64)> {
     let (rows, cols) = (y.len(), m[0].len());
     let mut a: Vec<Vec<f64>> = m.to_vec();
     let mut b = y.to_vec();
     for k in 0..cols.min(rows) {
+        if cancel.is_cancelled() {
+            return None;
+        }
         let norm = (k..rows).map(|i| a[i][k].powi(2)).sum::<f64>().sqrt();
         if norm == 0.0 {
             continue;
@@ -205,6 +217,9 @@ fn least_squares(m: &[Vec<f64>], y: &[f64]) -> (Vec<f64>, Vec<f64>, f64) {
     // R⁻¹ column by column; diag((mᵀm)⁻¹) = row sums of squares of R⁻¹.
     let mut inv = vec![vec![0.0; cols]; cols];
     for c in 0..cols {
+        if cancel.is_cancelled() {
+            return None;
+        }
         for i in (0..cols).rev() {
             let s: f64 = (i + 1..cols).map(|j| r(i, j) * inv[j][c]).sum();
             inv[i][c] = (f64::from(u8::from(i == c)) - s) / r(i, i);
@@ -215,7 +230,7 @@ fn least_squares(m: &[Vec<f64>], y: &[f64]) -> (Vec<f64>, Vec<f64>, f64) {
         .map(|row| row.iter().map(|v| v * v).sum())
         .collect();
     let rss = b.iter().skip(cols).map(|v| v * v).sum();
-    (x, cov_diag, rss)
+    Some((x, cov_diag, rss))
 }
 
 /// Student t distribution function for `df` degrees of freedom (exact series for integer `df`,
@@ -294,7 +309,8 @@ mod tests {
             ("O", 18, 17.9992, 0.204),
         ]);
         let glucose = parse_formula("C6H12O6").unwrap();
-        let fit = |l: &[f64], size| correct_by_formula(l, &glucose, &table, Some("C"), size);
+        let no = Cancel::default();
+        let fit = |l: &[f64], size| correct_by_formula(l, &glucose, &table, Some("C"), size, &no);
         check(
             &fit(
                 &[
@@ -395,7 +411,7 @@ mod tests {
             ],
         ];
         check(
-            &correct_by_reference(&labelled, &unlabelled, 0.05).unwrap(),
+            &correct_by_reference(&labelled, &unlabelled, 0.05, &no).unwrap(),
             &[
                 0.62472158165702241,
                 0.031057473827248716,
@@ -425,6 +441,7 @@ mod tests {
                     0.783942718174666,
                 ]],
                 0.02,
+                &no,
             )
             .unwrap(),
             &[0.6060094576997368, 1.7229027279632516, -2.2184020858245757],
@@ -518,7 +535,8 @@ mod tests {
                 measured[j] += share * p[j - k];
             }
         }
-        let fit = correct_by_formula(&measured, &formula, &table, Some("C"), 4)
+        let no = Cancel::default();
+        let fit = correct_by_formula(&measured, &formula, &table, Some("C"), 4, &no)
             .unwrap()
             .unwrap();
         // The fit sees the spectrum normalised to the 7 measured ions, so the shares scale with it.
@@ -527,11 +545,29 @@ mod tests {
         close(&mids, &truth, 1e-12);
         assert!((fit.r2.unwrap() - 1.0).abs() < 1e-12);
         assert!(
-            correct_by_formula(&[], &formula, &table, Some("C"), 0)
+            correct_by_formula(&[], &formula, &table, Some("C"), 0, &no)
                 .unwrap()
                 .is_none()
         );
-        assert!(correct_by_reference(&[], &[vec![1.0]], 0.0).is_none());
+        assert!(correct_by_reference(&[], &[vec![1.0]], 0.0, &no).is_none());
         assert!(replicate_mean(&[]).is_none());
+    }
+
+    /// #571: a fragment of 1000 ions takes seconds, so every loop of the fit can be cancelled.
+    #[test]
+    fn a_cancelled_fit_ends_inside_its_loops() {
+        let table = IsotopeTable::standard();
+        let formula = parse_formula("C6H12O6").unwrap();
+        let ends = |polls| {
+            let cancel = Cancel::after(polls);
+            correct_by_formula(&[3.0, 2.0, 1.0], &formula, &table, Some("C"), 0, &cancel)
+                .unwrap()
+                .is_none()
+        };
+        // Three polls each: natural patterns, QR steps, covariance columns.
+        assert!((1..=9).all(ends) && !ends(10));
+        let row = [vec![3.0, 2.0, 1.0]];
+        assert!(correct_by_reference(&row, &row, 0.0, &Cancel::after(6)).is_none());
+        assert!(correct_by_reference(&row, &row, 0.0, &Cancel::after(7)).is_some());
     }
 }

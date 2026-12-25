@@ -15,7 +15,7 @@ use md_core::batch::{
     DEFAULT_PARALLEL, QuantSettings, ShiftReference, Study, StudyResult, run_study,
 };
 use md_core::isotope::IsotopeTable;
-use md_core::mid::{FragmentMid, Method, MidReport, Move, determine, mid_library};
+use md_core::mid::{Correction, FragmentMid, Method, MidReport, Move, determine, mid_library};
 use md_core::ri::RiCalibration;
 use md_core::search::PreparedLibrary;
 use md_core::settings::{AnalysisSettings, GcmsSettings};
@@ -252,23 +252,14 @@ impl MidWindow {
                 ));
             }
             // A run that fails to load is missing from `runs`; `input` is its position in `paths`.
-            let labelled: Vec<usize> = (runs.iter().enumerate())
-                .filter(|(_, r)| r.input < nl)
-                .map(|(i, _)| i)
-                .collect();
-            let unlabelled: Vec<usize> = (runs.iter().enumerate())
-                .filter(|(_, r)| (nl..nl + nu).contains(&r.input))
-                .map(|(i, _)| i)
-                .collect();
-            let mut mids = determine(
-                &runs,
-                &mids_lib,
-                &labelled,
-                &unlabelled,
+            let (labelled, unlabelled) = runs.split_at(runs.partition_point(|r| r.input < nl));
+            let correction = Correction {
                 method,
-                &tracer,
-                &table,
-            );
+                tracer: &tracer,
+                table: &table,
+            };
+            let mut mids = determine(labelled, unlabelled, &mids_lib, &correction, cancel)
+                .ok_or_else(cancelled)?;
             if method.per_run() {
                 // One column per labelled run as chosen, also for runs that did not load.
                 for f in mids.compounds.iter_mut().flat_map(|c| &mut c.fragments) {

@@ -584,7 +584,7 @@ fn unlabelled_runs_give_m0_by_sum_formula() {
     use md_core::batch::{ScanSettings, Study, run_study};
     use md_core::isotope::IsotopeTable;
     use md_core::job::{Cancel, Progress};
-    use md_core::mid::{Method, determine, mid_library};
+    use md_core::mid::{Correction, Method, determine, mid_library};
     use md_core::search::PreparedLibrary;
     let Ok(lbr) = std::env::var("MD_LBR_SAMPLE") else {
         eprintln!("skipped: MD_LBR_SAMPLE not set");
@@ -620,15 +620,12 @@ fn unlabelled_runs_give_m0_by_sum_formula() {
     };
     let found = run_study(&study, &Progress::default(), &no).unwrap();
     assert!(found.errors.is_empty(), "{:?}", found.errors);
-    let m = determine(
-        &found.runs,
-        &lib,
-        &[],
-        &[],
-        Method::Formula,
-        "C",
-        &IsotopeTable::standard(),
-    );
+    let by = Correction {
+        method: Method::Formula,
+        tracer: "C",
+        table: &IsotopeTable::standard(),
+    };
+    let m = determine(&found.runs, &[], &lib, &by, &no).unwrap();
     assert!(m.errors.is_empty(), "{:?}", m.errors);
     let fits: Vec<_> = m.compounds[0].fragments[0].fits.iter().flatten().collect();
     eprintln!(

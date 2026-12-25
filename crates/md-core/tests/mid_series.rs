@@ -11,8 +11,9 @@ use std::path::PathBuf;
 
 use md_core::batch::{Found, IonPeak, RunResult};
 use md_core::isotope::IsotopeTable;
+use md_core::job::Cancel;
 use md_core::library::LibraryCompound;
-use md_core::mid::{FragmentMid, Method, Mids, determine, group_stat};
+use md_core::mid::{Correction, FragmentMid, Method, Mids, determine, group_stat};
 
 const CASES: &str = "\
 case lib_n 0 N 1 2
@@ -202,15 +203,18 @@ fn mids_of(
             calibration: None,
         })
         .collect();
-    let mids = determine(
-        &runs,
-        &[c.clone()],
-        &k.labelled,
-        &k.unlabelled,
-        k.method,
-        &k.tracer,
+    let group = |g: &[usize]| -> Vec<RunResult> { g.iter().map(|&r| runs[r].clone()).collect() };
+    let (labelled, unlabelled) = match k.method.per_run() {
+        true => (runs, Vec::new()),
+        false => (group(&k.labelled), group(&k.unlabelled)),
+    };
+    let by = Correction {
+        method: k.method,
+        tracer: &k.tracer,
         table,
-    );
+    };
+    let lib = [c.clone()];
+    let mids = determine(&labelled, &unlabelled, &lib, &by, &Cancel::default()).unwrap();
     assert!(mids.errors.is_empty(), "{}: {:?}", k.name, mids.errors);
     (mids, c)
 }
