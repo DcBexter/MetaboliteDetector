@@ -124,8 +124,8 @@ Neutral greys from egui's visuals for all chrome; saturated colour only where it
 - **Stroke** (`{colors.stroke-dark}`): separators, window borders.
 - **Text** (dark `{colors.text-dark}`, light `{colors.text-light}`) and **weak text**
   (dark `{colors.weak-text-dark}`, light `{colors.weak-text-light}`) for hints and placeholders.
-- **Control** (dark `{colors.control-dark}`, light `{colors.control-light}`): check boxes, radio buttons,
-  slider rails, scroll bar handles.
+- **Control** (dark `{colors.control-dark}`, light `{colors.control-light}`): the outline of text
+  fields, check boxes and radio buttons, slider rails, scroll bar handles.
 
 ### Named Rules
 **The Data Owns Colour Rule.** Chrome is grey. A hue on screen is a run, a score or a state — never

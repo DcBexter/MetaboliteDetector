@@ -2,7 +2,7 @@
 
 use eframe::egui;
 use egui::theme::{DefaultStyle, StyleProvider};
-use egui::widget_style::{CheckboxStyle, StyleArgs};
+use egui::widget_style::{CheckboxStyle, StyleArgs, TextEditStyle};
 use egui::{Color32, Stroke, Visuals};
 
 /// Score colours for dark or light surfaces: above 0.9, above 0.7, the rest (old 3.3 bands).
@@ -36,12 +36,12 @@ fn readable(v: &mut Visuals) {
         v.hyperlink_color = Color32::from_rgb(0, 98, 185);
         v.table.hovered_row_fill = Some(gray(235));
     }
-    // Slider rails, scroll bar handles and the outline of check boxes and radio buttons.
+    // Slider rails, scroll bar handles and the outline of check boxes, radio buttons and text fields.
     v.widgets.inactive.bg_fill = gray(if v.dark_mode { 105 } else { 140 });
 }
 
-/// egui draws a check box as a faint grey square. Here it is a field with an outline, so it is seen and
-/// an empty one does not look filled.
+/// egui draws a check box as a faint grey square and a text field without an outline. Here both are a
+/// field with an outline, so they are seen and an empty box does not look filled.
 struct OutlinedBox;
 
 impl StyleProvider<CheckboxStyle> for OutlinedBox {
@@ -51,6 +51,19 @@ impl StyleProvider<CheckboxStyle> for OutlinedBox {
         s.checkbox_frame.fill = v.extreme_bg_color;
         if s.checkbox_frame.stroke.is_empty() {
             s.checkbox_frame.stroke = box_outline(v);
+        }
+        s
+    }
+}
+
+impl StyleProvider<TextEditStyle> for OutlinedBox {
+    fn style(&mut self, args: &StyleArgs<'_>) -> TextEditStyle {
+        let mut s: TextEditStyle = DefaultStyle.style(args);
+        let frame = &mut s.atom_layout.frame;
+        // Focus and the mouse bring their own outline; a read-only text has neither fill nor outline.
+        if frame.stroke.is_empty() && frame.fill != Color32::TRANSPARENT {
+            let outline = box_outline(&args.style.visuals);
+            *frame = frame.apply_stroke_and_expansion_without_layout_shift(outline, 0.0);
         }
         s
     }
@@ -91,6 +104,7 @@ pub fn apply(ctx: &egui::Context) {
         readable(&mut s.visuals);
     });
     ctx.replace_widget_theme::<CheckboxStyle>(OutlinedBox);
+    ctx.replace_widget_theme::<TextEditStyle>(OutlinedBox);
     let mut fonts = egui::FontDefinitions::default();
     if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
         family.push("Hack".into());
@@ -175,7 +189,12 @@ mod tests {
                 check(&what, color, &surfaces, 4.5);
                 check(&what, color, &[button], 4.5);
             }
-            check("check box", box_outline(v).color, &surfaces[..2], 3.0);
+            check(
+                "check box or text field",
+                box_outline(v).color,
+                &surfaces[..2],
+                3.0,
+            );
             let mark = v.widgets.inactive.fg_stroke.color;
             check(
                 "check mark",
