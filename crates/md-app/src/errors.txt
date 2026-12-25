@@ -62,15 +62,15 @@ library version {}	Bibliotheksversion {}
 libraries larger than {} bytes uncompressed	Bibliotheken über {} Bytes entpackt
 libraries that need more than {} bytes of memory	Bibliotheken, die mehr als {} Bytes Arbeitsspeicher brauchen
 libraries larger than {} bytes	Bibliotheken über {} Bytes
-compound files larger than {} bytes	Substanzdateien über {} Bytes
-compound file version {}	Version {} der Substanzdatei
+substance files larger than {} bytes	Substanzdateien über {} Bytes
+substance file version {}	Version {} der Substanzdatei
 library text format version {}	Version {} des Bibliothekstexts
-version 2 and 3 compounds with peak records (layout unknown)	Substanzen der Version 2 und 3 mit Peak-Einträgen (Aufbau unbekannt)
+version 2 and 3 substances with peak records (layout unknown)	Substanzen der Version 2 und 3 mit Peak-Einträgen (Aufbau unbekannt)
 no NIST record with a peak above m/z 69	Kein NIST-Eintrag mit einem Peak über m/z 69
-{} bytes after the last compound	{} Bytes nach der letzten Substanz
+{} bytes after the last substance	{} Bytes nach der letzten Substanz
 spectrum check value mismatch	Prüfwert des Spektrums stimmt nicht
 spectrum has different numbers of masses and values	Das Spektrum hat verschieden viele Massen und Werte
-compound check value mismatch	Prüfwert der Substanz stimmt nicht
+substance check value mismatch	Prüfwert der Substanz stimmt nicht
 model peak check value mismatch	Prüfwert des Modellpeaks stimmt nicht
 truncated, {} more bytes expected	Abgeschnitten, es fehlen {} Bytes
 count {} exceeds the remaining data	Die Anzahl {} übersteigt die restlichen Daten
@@ -98,11 +98,11 @@ invalid number	Ungültige Zahl
 invalid peak count	Ungültige Peakanzahl
 invalid ion	Ungültiges Ion
 # library.rs: .mdlib
-compound without `name`	Substanz ohne `name`
+substance without `name`	Substanz ohne `name`
 expected `compound`	`compound` erwartet
 `compound` before `end`	`compound` vor `end`
 `{}` given twice	`{}` doppelt angegeben
-compound without `end`	Substanz ohne `end`
+substance without `end`	Substanz ohne `end`
 invalid number `{}`	Ungültige Zahl `{}`
 expected `m/z:value`, got `{}`	`m/z:Wert` erwartet, gefunden `{}`
 expected `KEY<tab>value`	`SCHLÜSSEL<Tab>Wert` erwartet
@@ -118,7 +118,7 @@ unknown escape `\{}`	Unbekannte Escape-Folge `\{}`
 # library_add.rs
 the library has no entry {}	Die Bibliothek hat keinen Eintrag {}
 the library already has an entry named {}	Die Bibliothek hat schon einen Eintrag namens {}
-the compound needs a name	Die Substanz braucht einen Namen
+the substance needs a name	Die Substanz braucht einen Namen
 # ri.rs
 calibration file line {}: {}	Kalibrierdatei, Zeile {}: {}
 invalid calibration: {}	Ungültige Kalibrierung: {}

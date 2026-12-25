@@ -161,7 +161,7 @@ pub(crate) fn parse_lbr(bytes: &[u8]) -> Result<Vec<LibraryCompound>, LibraryErr
     }
     let compounds = r.list(MIN_COMPOUND_BYTES, |r| read_compound(r, version))?;
     if r.remaining() != 0 {
-        return r.corrupt(format!("{} bytes after the last compound", r.remaining()));
+        return r.corrupt(format!("{} bytes after the last substance", r.remaining()));
     }
     Ok(compounds)
 }
@@ -245,7 +245,7 @@ pub(crate) fn read_compound_record(
     let n_peaks = r.u32()?;
     if n_peaks != 0 && version < 4 {
         return Err(LibraryError::Unsupported(
-            "version 2 and 3 compounds with peak records (layout unknown)".into(),
+            "version 2 and 3 substances with peak records (layout unknown)".into(),
         ));
     }
     let n = r.count(n_peaks as usize, PEAK_BYTES)?;
@@ -268,7 +268,7 @@ pub(crate) fn read_compound_record(
     let id = r.i64()?;
     let expected = (quant_ions.len() + feature_list.len() + name_bytes.len()) as u32;
     if r.u32()? != expected.wrapping_add(n_peaks) {
-        return r.corrupt("compound check value mismatch");
+        return r.corrupt("substance check value mismatch");
     }
 
     Ok(LibraryCompound {
@@ -1147,7 +1147,7 @@ pub fn parse_mdlib(text: &str) -> Result<Vec<LibraryCompound>, LibraryError> {
             ("compound", None) => cur = Some((LibraryCompound::new(""), n, Vec::new())),
             ("end", Some((_, start, seen))) => {
                 if !seen.contains(&"name") {
-                    return Err(err(*start, "compound without `name`".into()));
+                    return Err(err(*start, "substance without `name`".into()));
                 }
                 out.extend(cur.take().map(|(c, ..)| c));
             }
@@ -1168,7 +1168,7 @@ pub fn parse_mdlib(text: &str) -> Result<Vec<LibraryCompound>, LibraryError> {
         }
     }
     if let Some((_, start, _)) = cur {
-        return Err(err(start, "compound without `end`".into()));
+        return Err(err(start, "substance without `end`".into()));
     }
     Ok(out)
 }
@@ -1578,7 +1578,7 @@ mod tests {
         // The compound check value counts the peaks.
         // After the model: name, fwhm, integrals, 2 ion sets, 1 feature, drt, time stamp, id.
         let check = model + 98 + 15 + 4 + 4 + 8 + 4 + 4 + 21 + 24;
-        assert!(set(check, 13).contains("compound check"));
+        assert!(set(check, 13).contains("substance check"));
     }
 
     #[test]

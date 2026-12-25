@@ -33,7 +33,7 @@ pub enum AddError {
     NoEntry(usize),
     #[error("the library already has an entry named {0:?}")]
     NameTaken(String),
-    #[error("the compound needs a name")]
+    #[error("the substance needs a name")]
     NoName,
 }
 

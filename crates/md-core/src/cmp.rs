@@ -258,7 +258,7 @@ pub fn read_cmp(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, LibraryE
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_CMP_BYTES {
         return Err(LibraryError::Unsupported(format!(
-            "compound files larger than {MAX_CMP_BYTES} bytes"
+            "substance files larger than {MAX_CMP_BYTES} bytes"
         )));
     }
     parse_cmp(&bytes)
@@ -281,13 +281,13 @@ pub(crate) fn parse_cmp(bytes: &[u8]) -> Result<Vec<LibraryCompound>, LibraryErr
         // decode them when a file from an older MetaboliteDetector turns up.
         v => {
             return Err(LibraryError::Unsupported(format!(
-                "compound file version {v}"
+                "substance file version {v}"
             )));
         }
     }
     let compounds = r.list(MIN_COMPOUND_BYTES, |r| read_compound_record(r, VERSION))?;
     if r.remaining() != 0 {
-        return r.corrupt(format!("{} bytes after the last compound", r.remaining()));
+        return r.corrupt(format!("{} bytes after the last substance", r.remaining()));
     }
     Ok(compounds)
 }
