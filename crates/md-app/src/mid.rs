@@ -11,13 +11,12 @@ use crate::lang::{Msg, msg, t, tf};
 use crate::layout::ToolWindow;
 use eframe::egui;
 use egui_plot::{Bar, BarChart, BoxElem, BoxPlot, BoxSpread, Legend, LegendGrouping, Plot};
-use md_core::batch::{
-    DEFAULT_PARALLEL, QuantSettings, ShiftReference, Study, StudyResult, run_study,
-};
 use md_core::isotope::IsotopeTable;
-use md_core::mid::{FragmentMid, Method, MidReport, Move, determine, mid_library};
+use md_core::mid::{
+    Correction, FragmentMid, GROUP_COLUMN, Method, MidReport, MidStudy, MidStudyError, Move,
+    run_mid_study,
+};
 use md_core::ri::RiCalibration;
-use md_core::search::PreparedLibrary;
 use md_core::settings::{AnalysisSettings, GcmsSettings};
 
 use crate::Job;
@@ -57,13 +56,11 @@ impl std::ops::DerefMut for Done {
     }
 }
 
-/// The one column of the group methods, kept in English as the plot key; [`shown_name`] translates it.
-const GROUP_COLUMN: &str = "labelled";
-
-/// Column `i` as drawn: the group methods have no paths, and their column follows the language.
+/// Column `i` as drawn: the group methods have no paths, and their column follows the language (the
+/// plot key and the exports keep [`GROUP_COLUMN`]).
 fn shown_name<'a>(columns: &'a [String], paths: &[String], i: usize) -> &'a str {
     match paths.is_empty() {
-        true => t("labelled", "markiert"),
+        true => t(GROUP_COLUMN, "markiert"),
         false => &columns[i],
     }
 }
@@ -181,34 +178,10 @@ impl MidWindow {
         cal: Option<&RiCalibration>,
         reference: Option<(&str, f64)>,
     ) {
-        let mut s = self.applied.scan(cal.cloned());
-        // Like the single-run search: only with an RI calibration.
-        let shift_ref = cal.and(reference).map(|(n, c)| (n.to_owned(), c));
-        let method = self.method();
-        // Unlabelled runs only take part in the reference correction (old group `GUL`).
-        let unlabelled = match self.kind {
-            Kind::Reference => self.unlabelled.clone(),
-            _ => Vec::new(),
-        };
-        let paths: Vec<PathBuf> = self.labelled.iter().chain(&unlabelled).cloned().collect();
-        let columns: Vec<String> = match method.per_run() {
-            true => (self.labelled.iter())
-                // Old `QFileInfo::baseName`: the file name up to the first dot.
-                .map(|p| {
-                    let name = p.file_name().unwrap_or_default().to_string_lossy();
-                    name.split('.').next().unwrap_or_default().to_owned()
-                })
-                .collect(),
-            false => vec![GROUP_COLUMN.into()],
-        };
-        let column_paths: Vec<String> = match method.per_run() {
-            true => (self.labelled.iter())
-                .map(|p| p.display().to_string())
-                .collect(),
-            false => Vec::new(),
-        };
-        let (nl, nu) = (self.labelled.len(), unlabelled.len());
-        let rescan = self.rescan;
+        let scan = self.applied.scan(cal.cloned());
+        let shift_ref = reference.map(|(n, c)| (n.to_owned(), c));
+        let (labelled, unlabelled) = (self.labelled.clone(), self.unlabelled.clone());
+        let (method, rescan) = (self.method(), self.rescan);
         let (l, tracer, table) = (
             lib.clone(),
             self.tracer.trim().to_owned(),
@@ -216,93 +189,41 @@ impl MidWindow {
         );
         let job = Job::spawn(ctx, move |progress, cancel| {
             let started = Instant::now();
-            let mids_lib = mid_library(&l.compounds);
-            if mids_lib.is_empty() {
-                return Err(msg!(
+            let study = MidStudy {
+                labelled: &labelled,
+                unlabelled: &unlabelled,
+                library: &l.compounds,
+                rt_only: l.prepared.is_rt_only(),
+                scan: &scan,
+                shift_reference: shift_ref.as_ref().map(|(n, c)| (n.as_str(), *c)),
+                rescan,
+                correction: Correction {
+                    method,
+                    tracer: &tracer,
+                    table: &table,
+                },
+            };
+            let found = run_mid_study(&study, progress, cancel).map_err(|e| match e {
+                MidStudyError::NoFragments => msg!(
                     "No substance of the library has a fragment with sum formula (MID fragments in the library editor).",
                     "Keine Substanz der Bibliothek hat ein Fragment mit Summenformel (MID-Fragmente im Bibliothekseditor)."
-                ));
-            }
-            // The shift reference is an index into the scanned library, which keeps only
-            // substances with fragments.
-            s.shift = (shift_ref.as_ref())
-                .and_then(|(n, cutoff)| ShiftReference::find(&mids_lib, n, *cutoff));
-            let prepared = match l.prepared.is_rt_only() {
-                true => PreparedLibrary::new_rt_only(&mids_lib, &l.settings),
-                false => PreparedLibrary::new(&mids_lib, &l.settings),
-            };
-            let cancelled = || msg!("Cancelled.", "Abgebrochen.");
-            // The quant ions are the fragment ions, so the rescan fills those that were not deconvoluted.
-            s.analysis.quant = QuantSettings::default();
-            let study = Study {
-                runs: &paths,
-                library: &mids_lib,
-                prepared: &prepared,
-                scan: &s,
-                rescan,
-                parallel: DEFAULT_PARALLEL,
-            };
-            let StudyResult { runs, errors, .. } =
-                run_study(&study, progress, cancel).ok_or_else(cancelled)?;
-            let mut errors: Vec<Msg> = errors.into_iter().map(Msg::from).collect();
-            if let Some((n, _)) = shift_ref.filter(|_| s.shift.is_none()) {
+                ),
+                MidStudyError::Cancelled => msg!("Cancelled.", "Abgebrochen."),
+            })?;
+            let mut errors: Vec<Msg> = found.errors.into_iter().map(Msg::from).collect();
+            if let Some((n, _)) = shift_ref.filter(|_| found.shift_reference_missing) {
                 errors.push(msg!(
                     "RT shift reference {n} is not a substance with MID fragments; scanned without RT shift.",
                     "RT-Verschiebungsreferenz {n} ist keine Substanz mit MID-Fragmenten; ohne RT-Verschiebung gescannt."
                 ));
             }
-            // A run that fails to load is missing from `runs`; `input` is its position in `paths`.
-            let labelled: Vec<usize> = (runs.iter().enumerate())
-                .filter(|(_, r)| r.input < nl)
-                .map(|(i, _)| i)
-                .collect();
-            let unlabelled: Vec<usize> = (runs.iter().enumerate())
-                .filter(|(_, r)| (nl..nl + nu).contains(&r.input))
-                .map(|(i, _)| i)
-                .collect();
-            let mut mids = determine(
-                &runs,
-                &mids_lib,
-                &labelled,
-                &unlabelled,
-                method,
-                &tracer,
-                &table,
-            );
-            if method.per_run() {
-                // One column per labelled run as chosen, also for runs that did not load.
-                for f in mids.compounds.iter_mut().flat_map(|c| &mut c.fragments) {
-                    let mut fits = std::mem::take(&mut f.fits).into_iter();
-                    f.fits = (0..nl)
-                        .map(|k| {
-                            runs.iter()
-                                .any(|r| r.input == k)
-                                .then(|| fits.next().flatten())
-                                .flatten()
-                        })
-                        .collect();
-                }
-            }
-            let mut done = Done {
-                report: MidReport {
-                    method,
-                    lib: mids_lib,
-                    columns,
-                    paths: column_paths,
-                    runs: Vec::new(),
-                    mids,
-                    stats: Vec::new(),
-                    text: String::new(),
-                    stats_text: None,
-                },
+            Ok(Done {
+                report: found.report,
                 errors,
-                scanned: runs.len(),
+                scanned: found.scanned,
                 took: started.elapsed(),
-            };
-            done.refresh();
-            Ok(done)
+            })
         });
-        job.progress.set_total(nl + nu);
         self.job = Some(Running {
             started: Instant::now(),
             job,

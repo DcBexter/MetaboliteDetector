@@ -16,7 +16,7 @@ use md_core::deconv::{DeconvSettings, deconvolute};
 use md_core::isotope::IsotopeTable;
 use md_core::job::{Cancel, Progress};
 use md_core::library::{LibraryCompound, parse_msl};
-use md_core::mid::{Method, determine, frag_export};
+use md_core::mid::{Correction, Method, determine, frag_export};
 use md_core::normalize::{Normalization, apply};
 use md_core::peaks::{Detector, IonTraces, PeakSettings, reorder_peaks};
 use md_core::search::{PreparedLibrary, SearchSettings, map_compounds_to_library};
@@ -292,7 +292,12 @@ fn main() {
         .collect();
     let table = IsotopeTable::standard();
     let t = Instant::now();
-    let m = determine(&mid_runs, &mids_lib, &[], &[], Method::Formula, "C", &table);
+    let by = Correction {
+        method: Method::Formula,
+        tracer: "C",
+        table: &table,
+    };
+    let m = determine(&mid_runs, &[], &mids_lib, &by, &Cancel::default()).unwrap();
     println!(
         "MID by sum formula, {} substances x {} runs ({} errors): {:?}",
         m.compounds.len(),

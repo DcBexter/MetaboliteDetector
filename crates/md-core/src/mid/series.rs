@@ -8,6 +8,7 @@ use rayon::prelude::*;
 
 use crate::batch::{Found, RunResult};
 use crate::isotope::{IsotopeTable, parse_formula};
+use crate::job::Cancel;
 use crate::library::LibraryCompound;
 
 /// Correction of the old wizard's method page (`MethodPage::getSelectedMethod`).
@@ -29,6 +30,15 @@ impl Method {
     pub fn per_run(self) -> bool {
         matches!(self, Method::Library | Method::Formula)
     }
+}
+
+/// How integrals become MIDs.
+#[derive(Debug, Clone, Copy)]
+pub struct Correction<'a> {
+    pub method: Method,
+    /// Element symbol of the label (`C`); only the per-run methods read it.
+    pub tracer: &'a str,
+    pub table: &'a IsotopeTable,
 }
 
 /// A fragment of a library substance: ions `lo..=hi`, its sum formula and MID size (0 = one share
@@ -114,33 +124,32 @@ pub struct Mids {
     pub errors: Vec<String>,
 }
 
-/// MIDs of every substance found in at least one run. `labelled` and `unlabelled` are indices into
-/// `runs` and only matter for the group methods (`Uncorrected`, `Reference`); the per-run methods use
-/// every run. A substance whose sum formula or tracer cannot be used is left out with an error, as
-/// the old wizard drops it with a warning.
+/// MIDs of every substance found in at least one run. Only `Method::Reference` corrects by the
+/// `unlabelled` runs; the per-run methods give one fit per labelled run. A substance whose sum formula
+/// or tracer cannot be used is left out with an error, as the old wizard drops it with a warning.
+/// `None` once `cancel` is set, which a fit in work notices, too.
 pub fn determine(
-    runs: &[RunResult],
+    labelled: &[RunResult],
+    unlabelled: &[RunResult],
     lib: &[LibraryCompound],
-    labelled: &[usize],
-    unlabelled: &[usize],
-    method: Method,
-    tracer: &str,
-    table: &IsotopeTable,
-) -> Mids {
+    correction: &Correction,
+    cancel: &Cancel,
+) -> Option<Mids> {
     // Substances are independent: one task each, results back in library order.
     let each: Vec<Result<Option<CompoundMid>, String>> = (lib.par_iter().enumerate())
-        .zip(hits(runs, lib.len()))
-        .map(|((i, c), found)| {
-            if found.iter().all(Option::is_none) {
+        .zip(hits(labelled, lib.len()))
+        .zip(hits(unlabelled, lib.len()))
+        .map(|(((i, c), labelled), unlabelled)| {
+            if labelled.iter().chain(&unlabelled).all(Option::is_none) {
                 return Ok(None);
             }
             let fragments = (fragments(c).iter())
                 .map(|f| {
-                    fragment_mid(c, &found, f, labelled, unlabelled, method, tracer, table)
+                    fragment_mid(c, f, &labelled, &unlabelled, correction, cancel)
                         .map(|fits| FragmentMid {
                             lo: f.lo,
                             hi: f.hi,
-                            isotopomers: match (method.per_run(), f.size) {
+                            isotopomers: match (correction.method.per_run(), f.size) {
                                 (true, 1..) => f.size.min((f.hi - f.lo) as usize + 1),
                                 _ => (f.hi - f.lo) as usize + 1,
                             },
@@ -162,7 +171,7 @@ pub fn determine(
             Err(e) => out.errors.push(e),
         }
     }
-    out
+    (!cancel.is_cancelled()).then_some(out)
 }
 
 /// Per substance `0..n`, its first hit in each run: one pass over the runs instead of a search per
@@ -177,34 +186,37 @@ pub(crate) fn hits(runs: &[RunResult], n: usize) -> Vec<Vec<Option<&Found>>> {
     out
 }
 
-/// Rows of the runs `idx` that have the substance and some intensity (old `Calculate` skips the
-/// all-zero ones).
-fn group_rows(found: &[Option<&Found>], idx: &[usize], f: &Fragment) -> Vec<Vec<f64>> {
-    (idx.iter())
-        .filter_map(|&r| found.get(r).copied().flatten())
+/// Rows of the runs that have the substance and some intensity (old `Calculate` skips the all-zero
+/// ones).
+fn group_rows(found: &[Option<&Found>], f: &Fragment) -> Vec<Vec<f64>> {
+    (found.iter().flatten())
         .map(|x| intensities(x, f.lo, f.hi))
         .filter(|row| row.iter().any(|v| *v != 0.0))
         .collect()
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The fits of one fragment; `labelled` and `unlabelled` hold the substance's hit in each run.
 fn fragment_mid(
     c: &LibraryCompound,
-    found: &[Option<&Found>],
     f: &Fragment,
-    labelled: &[usize],
-    unlabelled: &[usize],
-    method: Method,
-    tracer: &str,
-    table: &IsotopeTable,
+    labelled: &[Option<&Found>],
+    unlabelled: &[Option<&Found>],
+    correction: &Correction,
+    cancel: &Cancel,
 ) -> Result<Vec<Option<MidFit>>, String> {
-    let rows = || group_rows(found, labelled, f);
+    let Correction {
+        method,
+        tracer,
+        table,
+    } = *correction;
+    let rows = || group_rows(labelled, f);
     match method {
         Method::Uncorrected => Ok(vec![replicate_mean(&rows())]),
         Method::Reference { m1 } => Ok(vec![correct_by_reference(
             &rows(),
-            &group_rows(found, unlabelled, f),
+            &group_rows(unlabelled, f),
             m1,
+            cancel,
         )]),
         Method::Library => {
             // The tracer's M+1 / M+0 corrects the shifted reference (old `determineMIDs`).
@@ -212,13 +224,14 @@ fn fragment_mid(
                 true => Err("no tracer".into()),
                 false => table.pattern(&t, 2),
             })?;
-            let correction = tracer.abundance[1] / tracer.abundance[0];
+            let m1 = tracer.abundance[1] / tracer.abundance[0];
             let reference: Vec<f64> = (f.lo..=f.hi).map(|m| library_intensity(c, m)).collect();
-            per_run(found, f, |row| {
+            per_run(labelled, f, |row| {
                 Ok(correct_by_reference(
                     &[row.to_vec()],
                     std::slice::from_ref(&reference),
-                    correction,
+                    m1,
+                    cancel,
                 ))
             })
         }
@@ -228,8 +241,8 @@ fn fragment_mid(
             }
             let formula = parse_formula(f.formula)?;
             let tracer = Some(tracer).filter(|t| !t.is_empty());
-            per_run(found, f, |row| {
-                correct_by_formula(row, &formula, table, tracer, f.size)
+            per_run(labelled, f, |row| {
+                correct_by_formula(row, &formula, table, tracer, f.size, cancel)
             })
         }
     }
@@ -296,15 +309,12 @@ mod tests {
             run(&[(10, 0.0)]),
         ];
         let table = IsotopeTable::standard();
-        let m = determine(
-            &runs,
-            &[c.clone()],
-            &[0, 1, 2],
-            &[],
-            Method::Uncorrected,
-            "C",
-            &table,
-        );
+        let by = Correction {
+            method: Method::Uncorrected,
+            tracer: "C",
+            table: &table,
+        };
+        let m = determine(&runs, &[], &[c.clone()], &by, &Cancel::default()).unwrap();
         assert!(m.errors.is_empty());
         let f = &m.compounds[0].fragments[0];
         assert_eq!((f.lo, f.hi), (10, 11));
@@ -335,19 +345,35 @@ mod tests {
             run(&[(10, 0.0)]),
         ];
         let table = IsotopeTable::standard();
-        let m = determine(
-            &runs,
-            &[c],
-            &[0],
-            &[1, 2],
-            Method::Reference { m1: 0.0 },
-            "C",
-            &table,
-        );
+        let by = Correction {
+            method: Method::Reference { m1: 0.0 },
+            tracer: "C",
+            table: &table,
+        };
+        let m = determine(&runs[..1], &runs[1..], &[c], &by, &Cancel::default()).unwrap();
         assert!(m.errors.is_empty());
         let fit = m.compounds[0].fragments[0].fits[0].as_ref().unwrap();
         for (got, want) in fit.mids.iter().zip([0.5, 0.5, 0.0]) {
             assert!((got - want).abs() < 1e-9, "{:?}", fit.mids);
+        }
+    }
+
+    #[test]
+    fn a_cancelled_determination_has_no_result() {
+        let mut c = LibraryCompound::new("Ala");
+        c.formulas.push((10, 11, "C2".into()));
+        let (runs, table) = ([run(&[(10, 3.0), (11, 1.0)])], IsotopeTable::standard());
+        for method in [Method::Formula, Method::Reference { m1: 0.0 }] {
+            let by = Correction {
+                method,
+                tracer: "C",
+                table: &table,
+            };
+            let lib = [c.clone()];
+            let ends = |polls| determine(&runs, &runs, &lib, &by, &Cancel::after(polls)).is_none();
+            // The last poll is `determine`'s own, after the fits.
+            let last = (1..).find(|n| !ends(*n)).unwrap() - 1;
+            assert!(last > 4, "{method:?}: no poll inside the fit");
         }
     }
 

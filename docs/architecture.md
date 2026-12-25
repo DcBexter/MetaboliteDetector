@@ -49,7 +49,8 @@ crates/md-core/         library: data model, import/export, analysis algorithms 
   src/view.rs           view model of the tables: display rules (missing as 0, NaN sort, digits, axis index), batch view cached per generation; hit labels on the TIC, label overlap, LABELLED_PEAKS
   src/mid.rs            MID solver (corrections by sum formula, reference spectra, replicate mean)
   src/mid/report.rs     MidReport: the result of a MID scan, run and substance moves (shares `batch::pick` with the batch table), statistics, text exports (no egui)
-  src/mid/              MID wizard pipeline (fragments, MID library, per-substance MIDs, group
+  src/mid/study.rs      run_mid_study: a whole MID determination (MID library, shift reference, run_study, columns of missing runs) from MidStudy to MidReport
+  src/mid/              the steps of the MID wizard (fragments, MID library, per-substance MIDs, group
                         statistics, the old text exports) and the FRAG "Export MIDs" of the batch table
   src/centroid.rs       centroided and nominal-mass spectra (NetCDF and MSL export)
   src/fastflight.rs     FastFlight TOF raw data (MsData.FFT/.FFC) import; src/tof.rs: its m/z calibration (.mzcalib)
@@ -124,7 +125,7 @@ Large studies (hundreds of runs, tens of millions of points each) are the normal
    matching the old `GCMSDiskScan<int, float>`. Accumulate sums in `f64`.
 2. **Never block the UI.** File loading and every analysis step run on worker threads; the UI polls
    results and shows progress. Long jobs must be cancellable: every background job is a `jobs::Job`
-   with the `Cancel` and `Progress` of `md_core::job`, which the command line uses too. Each operation has one function that takes the `Cancel` (callers without a job pass `&Cancel::default()`). Cancel is cooperative: a job checks between steps, and the long md-core steps take the `Cancel` themselves: `fastflight::bin_spectrum` (per scan), `andi::write_with_tic` (per variable), `Chromatogram::sic` / `ri::marker_peaks` (per scan) and `map_compounds_to_library` (per component); a plain file read still runs to its end. Opening runs can be cancelled from the status bar. Each job has a test that a set `Cancel` gives no result (for `write_with_tic`, `bin_spectrum`, `marker_peaks`, `sic` and `map_compounds_to_library` it is set inside the loop with `Cancel::after(n)`, md-core tests only); closing a job's window or dropping the `Job` discards its result. A cancel-checked parallel loop writes into a preallocated `Vec` instead of collecting `Option`s (the latter cost about 1.4 ms per SIC call).
+   with the `Cancel` and `Progress` of `md_core::job`, which the command line uses too. Each operation has one function that takes the `Cancel` (callers without a job pass `&Cancel::default()`). Cancel is cooperative: a job checks between steps, and the long md-core steps take the `Cancel` themselves: `fastflight::bin_spectrum` (per scan), `andi::write_with_tic` (per variable), `Chromatogram::sic` / `ri::marker_peaks` (per scan), `map_compounds_to_library` (per component) and the MID fits (`mid::correct_by_formula`, `correct_by_reference`: per column of the design matrix and of the least-squares solution); a plain file read still runs to its end. Opening runs can be cancelled from the status bar. Each job has a test that a set `Cancel` gives no result (for `write_with_tic`, `bin_spectrum`, `marker_peaks`, `sic`, `map_compounds_to_library` and the MID fits it is set inside the loop with `Cancel::after(n)`, md-core tests only); closing a job's window or dropping the `Job` discards its result. A cancel-checked parallel loop writes into a preallocated `Vec` instead of collecting `Option`s (the latter cost about 1.4 ms per SIC call).
 3. **Draw proportional to pixels, not data.** Line plots go through `md_core::decimate`
    (min/max per pixel bucket of the visible range), so peaks stay visible at any zoom, and the chromatograms
    through `md_core::thin`, which leaves out the inner points of flat stretches (at most 0.2 px off). Component
@@ -921,9 +922,14 @@ tested against R 4.5.2 (`scripts/r/stats_reference.R`, relative 1e-9). Details:
 ## Mass isotopomer distributions (MID)
 
 `md_core::mid` follows the old MID wizard (algorithms.md §7g). `mid_library` keeps the library substances
-with fragments (sum formula per ion range) and makes every fragment ion a quant ion; the app scans the
-chosen runs against it like a batch, with the rescan filling fragment ions that were not deconvoluted,
-and `determine` turns the integrals into MIDs. Uncorrected and reference correction give one MID per
+with fragments (sum formula per ion range) and makes every fragment ion a quant ion. The whole flow is one
+call, `run_mid_study(&MidStudy, progress, cancel) -> MidStudyResult` (`mid/study.rs`), over `run_study`: it scans the
+chosen runs against that library like a batch, with the rescan filling fragment ions that were not deconvoluted,
+looks the RT shift reference up in the MID library (its index there differs from the whole library), and
+`determine` turns the integrals of the labelled and the unlabelled runs into MIDs, following one
+`Correction { method, tracer, table }`. A run that could not be read is an error and, in the per-run methods, an
+empty column at its place. The result is the `MidReport` with the file errors; the window adds the job, the
+translation and the display. Uncorrected and reference correction give one MID per
 fragment over the labelled (and unlabelled) runs; library spectrum and sum formula give one per run.
 Substances are solved in parallel (rayon); `examples/perf.rs` times 1 000 substances × 200 runs. The batch
 window's "Export MIDs (FRAG)" writes the old export of the `FRAG` feature, e.g. `(174/8)(261/5)`, from the
