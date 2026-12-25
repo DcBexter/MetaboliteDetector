@@ -157,8 +157,7 @@ fn new_part(target: &Path, rights: Option<Permissions>) -> io::Result<(Option<Pa
     Ok((Some(part), file))
 }
 
-/// An empty file for the new contents of `target`, which has `rights` if it exists: no one who may not
-/// read `target` can read this file. Its path if it can take the place of `target` by a rename.
+// As above. The rights are an ACL here, which `std` cannot set: see `twin`.
 #[cfg(windows)]
 fn new_part(target: &Path, rights: Option<Permissions>) -> io::Result<(Option<PathBuf>, File)> {
     if rights.is_none() || !has_acls(target) {
