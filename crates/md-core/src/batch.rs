@@ -848,7 +848,7 @@ pub fn table(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::library::parse_msl;
     use crate::peaks::Detector;
@@ -1190,7 +1190,7 @@ mod tests {
     }
 
     /// Two substances of 12 ions each, apart in time (early at 30 s, late at 70 s).
-    fn two_substances() -> Chromatogram {
+    pub(crate) fn two_substances() -> Chromatogram {
         let (scans, ions) = (200, 24);
         Chromatogram {
             scan_times_s: (0..scans).map(|s| s as f64 * 0.5).collect(),
@@ -1215,7 +1215,7 @@ mod tests {
     }
 
     /// The library of `two_substances`: "late" (index 0) and "early" (index 1).
-    fn two_substances_library() -> Vec<LibraryCompound> {
+    pub(crate) fn two_substances_library() -> Vec<LibraryCompound> {
         let spectrum = |first: usize| -> String {
             (0..12)
                 .map(|j| format!("({} {}) ", 60 + first + j, j + 1))

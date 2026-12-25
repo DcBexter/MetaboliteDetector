@@ -7,6 +7,7 @@ mod export;
 mod frag;
 mod report;
 mod series;
+mod study;
 
 pub use report::{MidReport, Move};
 
@@ -17,6 +18,7 @@ pub use series::{
     CompoundMid, Correction, Fragment, FragmentMid, Method, Mids, determine, fragments,
     intensities, mid_library,
 };
+pub use study::{GROUP_COLUMN, MidStudy, MidStudyError, MidStudyResult, run_mid_study};
 
 use crate::isotope::{Formula, IsotopeTable};
 use crate::job::Cancel;
