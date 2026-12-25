@@ -3,7 +3,7 @@
 //! Default: 60 min at 20 scans/s with 500 ions per scan (36 000 scans, 18 M points, 300 000 peaks,
 //! 12 000 substances).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use md_core::andi;
@@ -18,6 +18,7 @@ use md_core::mid::{Method, determine, frag_export};
 use md_core::peaks::{Detector, IonTraces, PeakSettings, reorder_peaks};
 use md_core::search::{PreparedLibrary, SearchSettings, map_compounds_to_library};
 use md_core::{Chromatogram, decimate};
+use netcdf3::{DataSet, FileWriter, Version};
 
 fn main() {
     let mut args = std::env::args()
@@ -212,6 +213,16 @@ fn main() {
     for r in &runs[1..] {
         std::fs::copy(&runs[0], r).expect("copy run");
     }
+    let t = Instant::now();
+    std::hint::black_box(andi::read(&runs[0]).expect("read run"));
+    println!("read .cdf, one block per variable: {:?}", t.elapsed());
+    let records = dir.join("records.cdf");
+    write_records(&records, &c);
+    let t = Instant::now();
+    std::hint::black_box(andi::read(&records).expect("read records"));
+    println!("read .cdf, points as records: {:?}", t.elapsed());
+    std::fs::remove_file(&records).expect("remove records");
+
     let study_row = |label: &str, runs: &[PathBuf], scan: &ScanSettings| {
         let study = Study {
             runs,
@@ -296,6 +307,48 @@ fn main() {
     );
     pool_unknowns();
     exact_mass_run(scans, ions);
+}
+
+/// A run as the vendors export it: every point is a record of a short mass (in 0.05 steps) and an int
+/// intensity. `netcdf3` writes the header and the first record, the rest is appended here.
+fn write_records(path: &Path, c: &Chromatogram) {
+    let scans = c.scan_count();
+    let i32s = |v: &mut dyn Iterator<Item = usize>| v.map(|x| x as i32).collect::<Vec<_>>();
+    let mut ds = DataSet::new();
+    ds.add_fixed_dim("scan_number", scans).unwrap();
+    ds.set_unlimited_dim("point_number", 1).unwrap();
+    ds.add_var_f64("scan_acquisition_time", &["scan_number"])
+        .unwrap();
+    ds.add_var_i32("scan_index", &["scan_number"]).unwrap();
+    ds.add_var_i32("point_count", &["scan_number"]).unwrap();
+    ds.add_var_i16("mass_values", &["point_number"]).unwrap();
+    ds.add_var_attr_f64("mass_values", "scale_factor", vec![0.05])
+        .unwrap();
+    ds.add_var_i32("intensity_values", &["point_number"])
+        .unwrap();
+    let mut w = FileWriter::create_new(path).expect("create records");
+    w.set_def(&ds, Version::Classic, 0).unwrap();
+    w.write_var_f64("scan_acquisition_time", &c.scan_times_s)
+        .unwrap();
+    w.write_var_i32("scan_index", &i32s(&mut c.offsets[..scans].iter().copied()))
+        .unwrap();
+    w.write_var_i32(
+        "point_count",
+        &i32s(&mut c.offsets.windows(2).map(|w| w[1] - w[0])),
+    )
+    .unwrap();
+    w.write_var_i16("mass_values", &[0]).unwrap();
+    w.write_var_i32("intensity_values", &[0]).unwrap();
+    w.close().unwrap();
+    let mut bytes = std::fs::read(path).expect("read header");
+    bytes[4..8].copy_from_slice(&(c.mz.len() as u32).to_be_bytes());
+    bytes.truncate(bytes.len() - 8); // 2 bytes mass, 2 bytes padding, 4 bytes intensity
+    for (mz, v) in c.mz.iter().zip(&c.intensity) {
+        bytes.extend(((mz * 20.0).round() as i16).to_be_bytes());
+        bytes.extend([0; 2]);
+        bytes.extend((*v as i32).to_be_bytes());
+    }
+    std::fs::write(path, bytes).expect("write records");
 }
 
 /// Untargeted pooling (`add_unknowns`) with many unknown components: 20 runs share a pool of

@@ -10,7 +10,7 @@ use crate::library::{
     LibraryCompound, LibraryError, LibraryModel, LibraryPeak, LibrarySpectrum, Reader, gunzip,
     read_compound_record,
 };
-use crate::peaks::Peak;
+use crate::peaks::{Peak, nominal};
 
 impl LibraryCompound {
     /// The component as the deconvolution returns it; None without a model peak (a library compound
@@ -131,6 +131,18 @@ fn components_of(
             "{}: component at scan {} does not fit a run of {scans} scans",
             path.display(),
             k.apex_scan
+        )));
+    }
+    // The library search has a table up to the largest mass of a component.
+    let masses = |c: &LibraryCompound| {
+        let ions = c.peaks.iter().map(|p| p.ion);
+        ions.chain(c.spectrum.masses.iter().copied())
+            .find(|m| nominal(*m).is_none())
+    };
+    if let Some(mz) = compounds.iter().find_map(masses) {
+        return Err(LibraryError::Unsupported(format!(
+            "{}: mass {mz} is not plausible",
+            path.display()
         )));
     }
     // One peak list for the run, like `deconvolute` gets it.
@@ -529,6 +541,22 @@ mod tests {
         let other: Vec<f64> = times.iter().map(|t| t + 0.1).collect();
         assert!(saved_components(&run, &other).is_err(), "another run");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn masses_no_run_has_are_refused() {
+        let file = std::env::temp_dir().join(format!("md-core-mass-{}.cmp", std::process::id()));
+        for mz in [4.2e9, f32::INFINITY, f32::NAN, -5.0] {
+            let (mut spectrum, mut peak) = (sample(), sample());
+            spectrum[0].spectrum.masses[1] = mz;
+            peak[0].peaks[1].ion = mz;
+            for compounds in [spectrum, peak] {
+                write_cmp(&file, &compounds).unwrap();
+                let e = standalone_components(&file).unwrap_err().to_string();
+                assert!(e.ends_with("is not plausible"), "{e}");
+            }
+        }
+        std::fs::remove_file(&file).ok();
     }
 
     #[test]

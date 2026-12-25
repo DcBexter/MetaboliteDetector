@@ -198,6 +198,13 @@ mod tests {
         let io = || std::io::Error::other("x");
         let mut errors: Vec<String> = [
             // Typed errors.
+            AndiError::NotFound.to_string(),
+            AndiError::Folder.to_string(),
+            AndiError::Read(io()).to_string(),
+            AndiError::NotNetcdf.to_string(),
+            AndiError::Version.to_string(),
+            AndiError::Damaged("the file is cut off").to_string(),
+            AndiError::Damaged("invalid header").to_string(),
             AndiError::MissingVariable("mass_values").to_string(),
             AndiError::Inconsistent("one TIC per scan needed".into()).to_string(),
             DiskScanError::Magic(5).to_string(),

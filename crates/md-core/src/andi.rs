@@ -6,15 +6,25 @@ use std::io::{Cursor, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::rc::Rc;
 
-use netcdf3::{DataSet, DataVector, FileReader, FileWriter, Version};
+use netcdf3::{DataSet, FileWriter, Version};
 
-use crate::Chromatogram;
 use crate::job::Cancel;
+use crate::{Chromatogram, netcdf};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AndiError {
-    #[error("cannot read NetCDF file: {0:?}")]
-    Read(netcdf3::ReadError),
+    #[error("the file does not exist")]
+    NotFound,
+    #[error("this is a folder, not a file")]
+    Folder,
+    #[error("cannot read NetCDF file: {0}")]
+    Read(std::io::Error),
+    #[error("not a NetCDF file")]
+    NotNetcdf,
+    #[error("NetCDF-4 and CDF-5 files are not supported, export the run as NetCDF-3 (classic)")]
+    Version,
+    #[error("damaged NetCDF file: {0}")]
+    Damaged(&'static str),
     #[error("cannot write NetCDF file: {0:?}")]
     Write(netcdf3::WriteError),
     #[error("missing ANDI-MS variable `{0}`")]
@@ -30,37 +40,19 @@ pub enum AndiError {
 // access like the old GCMSDiskScan if real runs exceed workstation memory.
 pub fn read(path: impl AsRef<Path>) -> Result<Chromatogram, AndiError> {
     let path = path.as_ref();
-    // netcdf3 issues a seek + read per record; on a plain File that is millions of syscalls.
-    let bytes = std::fs::read(path).map_err(|e| AndiError::Read(e.into()))?;
-    let mut reader = FileReader::open_seek_read(
-        &path.to_string_lossy(),
-        Box::new(std::io::Cursor::new(bytes)),
-    )
-    .map_err(AndiError::Read)?;
-    let mut var = |name: &'static str| -> Result<(DataVector, f64), AndiError> {
-        let scale = reader
-            .data_set()
-            .get_var_attr(name, "scale_factor")
-            .and_then(first_number)
-            .unwrap_or(1.0);
-        let data = reader
-            .read_var(name)
-            .map_err(|_| AndiError::MissingVariable(name))?;
-        Ok((data, scale))
-    };
-
-    let (times, scale) = var("scan_acquisition_time")?;
-    let scan_times_s = to_f64(&times, scale);
-    let (index, _) = var("scan_index")?;
-    let (count, _) = var("point_count")?;
-    let (mz, mz_scale) = var("mass_values")?;
-    let (intensity, intensity_scale) = var("intensity_values")?;
+    let bytes = std::fs::read(path).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => AndiError::NotFound,
+        // Windows calls it "access denied".
+        _ if path.is_dir() => AndiError::Folder,
+        _ => AndiError::Read(e),
+    })?;
+    let file = netcdf::File::parse(&bytes)?;
     build(
-        scan_times_s,
-        &to_f64(&index, 1.0),
-        &to_f64(&count, 1.0),
-        to_f32(mz, mz_scale),
-        to_f32(intensity, intensity_scale),
+        file.values("scan_acquisition_time", |x, scale| x * scale)?,
+        &file.values("scan_index", |x, _| x)?,
+        &file.values("point_count", |x, _| x)?,
+        file.values("mass_values", |x, scale| (x * scale) as f32)?,
+        file.values("intensity_values", |x, scale| (x * scale) as f32)?,
     )
 }
 
@@ -161,38 +153,6 @@ impl Seek for SharedBuf {
     }
 }
 
-fn first_number(attr: &netcdf3::Attribute) -> Option<f64> {
-    attr.get_f64()
-        .map(|v| v.first().copied())
-        .or_else(|| attr.get_f32().map(|v| v.first().map(|x| *x as f64)))
-        .or_else(|| attr.get_i32().map(|v| v.first().map(|x| *x as f64)))
-        .or_else(|| attr.get_i16().map(|v| v.first().map(|x| *x as f64)))
-        .flatten()
-}
-
-fn to_f64(data: &DataVector, scale: f64) -> Vec<f64> {
-    let f = |x: f64| x * scale;
-    match data {
-        DataVector::I8(v) => v.iter().map(|x| f(*x as f64)).collect(),
-        DataVector::U8(v) => v.iter().map(|x| f(*x as f64)).collect(),
-        DataVector::I16(v) => v.iter().map(|x| f(*x as f64)).collect(),
-        DataVector::I32(v) => v.iter().map(|x| f(*x as f64)).collect(),
-        DataVector::F32(v) => v.iter().map(|x| f(*x as f64)).collect(),
-        DataVector::F64(v) => v.iter().map(|x| f(*x)).collect(),
-    }
-}
-
-/// Bulk arrays: reuses the file's buffer when it already is unscaled `f32`.
-fn to_f32(data: DataVector, scale: f64) -> Vec<f32> {
-    match data {
-        DataVector::F32(v) if scale == 1.0 => v,
-        other => to_f64(&other, scale)
-            .into_iter()
-            .map(|x| x as f32)
-            .collect(),
-    }
-}
-
 /// Validates the ANDI arrays (untrusted file input) and converts them to offsets.
 pub(crate) fn build(
     scan_times_s: Vec<f64>,
@@ -209,7 +169,7 @@ pub(crate) fn build(
             point_count.len()
         )));
     }
-    if scan_times_s.windows(2).any(|w| w[1] < w[0]) {
+    if scan_times_s.iter().any(|t| t.is_nan()) || !scan_times_s.is_sorted() {
         return Err(AndiError::Inconsistent(
             "scan times are not ascending".into(),
         ));
@@ -223,8 +183,10 @@ pub(crate) fn build(
     }
     let mut offsets = Vec::with_capacity(n + 1);
     for (s, (start, count)) in scan_index.iter().zip(point_count).enumerate() {
+        // False for NaN too, which would give an `end` below `start`.
+        let valid = *count >= 0.0 && !start.is_nan();
         let (start, end) = (*start as usize, (*start + *count) as usize);
-        if *count < 0.0 || offsets.last().is_some_and(|prev| *prev != start) || end > mz.len() {
+        if !valid || offsets.last().is_some_and(|prev| *prev != start) || end > mz.len() {
             return Err(AndiError::Inconsistent(format!(
                 "scan {s} points to values {start}..{end} of {}",
                 mz.len()
@@ -329,6 +291,39 @@ mod tests {
     fn rejects_scan_pointing_past_data() {
         let err = build(vec![1.0], &[0.0], &[5.0], vec![1.0], vec![1.0]).unwrap_err();
         assert!(matches!(err, AndiError::Inconsistent(_)));
+    }
+
+    #[test]
+    fn rejects_nan_counts_and_times() {
+        let points = || (vec![1.0; 2], vec![1.0; 2]);
+        for (time, start, count) in [
+            (1.0, 1.0, f64::NAN),
+            (1.0, f64::NAN, 1.0),
+            (f64::NAN, 0.0, 1.0),
+        ] {
+            let (mz, intensity) = points();
+            let run = build(vec![time], &[start], &[count], mz, intensity);
+            assert!(matches!(run, Err(AndiError::Inconsistent(_))));
+        }
+    }
+
+    #[test]
+    fn unreadable_files_say_why() {
+        let dir = std::env::temp_dir().join(format!("md-core-andi-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = dir.join("text.cdf");
+        std::fs::write(&text, "no run").unwrap();
+        let error = |p: &Path| read(p).unwrap_err().to_string();
+        let texts = [&dir, &dir.join("missing.cdf"), &text].map(|p| error(p));
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(
+            texts,
+            [
+                "this is a folder, not a file",
+                "the file does not exist",
+                "not a NetCDF file"
+            ]
+        );
     }
 
     #[test]

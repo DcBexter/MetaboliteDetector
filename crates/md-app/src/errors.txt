@@ -1,6 +1,13 @@
 # English md-core message <TAB> German. `{}` is a changing part (the same number on both sides).
 # A more specific template comes before a general one that would also match.
 # andi.rs
+the file does not exist	Die Datei gibt es nicht
+this is a folder, not a file	Das ist ein Ordner, keine Datei
+not a NetCDF file	Keine NetCDF-Datei
+NetCDF-4 and CDF-5 files are not supported, export the run as NetCDF-3 (classic)	NetCDF-4- und CDF-5-Dateien werden nicht unterstützt, exportieren Sie den Lauf als NetCDF-3 (classic)
+damaged NetCDF file: {}	Beschädigte NetCDF-Datei: {}
+the file is cut off	Die Datei ist abgeschnitten
+invalid header	Ungültiger Dateikopf
 cannot read NetCDF file: {}	NetCDF-Datei kann nicht gelesen werden: {}
 cannot write NetCDF file: {}	NetCDF-Datei kann nicht geschrieben werden: {}
 missing ANDI-MS variable `{}`	ANDI-MS-Variable `{}` fehlt
@@ -53,6 +60,7 @@ MSL line {}: {}	MSL-Zeile {}: {}
 library line {}: {}	Bibliothekszeile {}: {}
 library version {}	Bibliotheksversion {}
 libraries larger than {} bytes uncompressed	Bibliotheken über {} Bytes entpackt
+libraries that need more than {} bytes of memory	Bibliotheken, die mehr als {} Bytes Arbeitsspeicher brauchen
 libraries larger than {} bytes	Bibliotheken über {} Bytes
 compound files larger than {} bytes	Substanzdateien über {} Bytes
 compound file version {}	Version {} der Substanzdatei
@@ -67,6 +75,7 @@ model peak check value mismatch	Prüfwert des Modellpeaks stimmt nicht
 truncated, {} more bytes expected	Abgeschnitten, es fehlen {} Bytes
 count {} exceeds the remaining data	Die Anzahl {} übersteigt die restlichen Daten
 {}: component at scan {} ({} ms) is not from this run	{}: Die Komponente bei Scan {} ({} ms) gehört nicht zu diesem Lauf
+{}: mass {} is not plausible	{}: Die Masse {} ist nicht plausibel
 {}: scan number {} is not plausible	{}: Die Scannummer {} ist nicht plausibel
 {}: component at scan {} does not fit a run of {} scans	{}: Die Komponente bei Scan {} passt nicht zu einem Lauf mit {} Scans
 # library.rs: MSL

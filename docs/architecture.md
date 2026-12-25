@@ -12,7 +12,7 @@ The old Qt5/C++ version (3.3, 2020) is the behavioural reference; its features a
 | GUI | [egui](https://github.com/emilk/egui)/eframe + egui_plot | Pure Rust, single executable, interactive plots that handle large series. Chosen by the maintainer 2026-10-19. |
 | File dialogs | rfd | Native dialogs on every OS. |
 | UI language | `sys-locale`, app only | The system language as the default (S8); already in the tree through winit. See [UI language](#ui-language). |
-| NetCDF | `netcdf3` (pure Rust) | ANDI-MS files are NetCDF-3; no libnetcdf/HDF5 C dependency to ship on Windows. |
+| NetCDF | own reader (`netcdf.rs`), `netcdf3` (pure Rust) for writing | ANDI-MS files are NetCDF-3; no libnetcdf/HDF5 C dependency to ship on Windows. Why not `netcdf3` for reading: see [NetCDF import](#netcdf-import). |
 | Parallelism | rayon | Data-parallel loops over scans, ions and files. |
 | Updates | [rust-bausteine](https://github.com/DcBexter/rust-bausteine), app only | Shared by the maintainer's egui programs: looks for releases on GitHub, verifies the download, exchanges the binaries and shows the windows. See [Updates](#updates). |
 | R console | Not ported directly | RInside tied the old app to a Linux R install. Decision (#26): no embedded R. The batch table exports as CSV (`Table::write_csv`, shared by app and md-cli) and `scripts/r/load_results.R` loads it as `data` like the old console. Optional embedded scripting later. |
@@ -26,6 +26,7 @@ rust-toolchain.toml     pinned Rust version with clippy and rustfmt; Renovate ra
 crates/md-core/         library: data model, import/export, analysis algorithms (no GUI deps)
   src/lib.rs            Chromatogram (flat ANDI-style arrays), TIC/SIC, plot decimation
   src/andi.rs           ANDI-MS NetCDF import with input validation, NetCDF export
+  src/netcdf.rs         NetCDF-3 reader behind it: header, fixed and record variables
   src/diskscan.rs       old raw-data cache (.bin + .idx) reader, RI calibration stored in the .idx
   src/library.rs        compound libraries: old .lbr (versions 2-5) reader, AMDIS MSL import/export,
                         library text format (.mdlib) read/write
@@ -186,12 +187,40 @@ list it replaced needed 16 bytes per hit (about 144 MB at cutoff 0). The rest of
 Tracked in #396.
 
 Real runs (TargetSearchData, 4 400 scans, ~745 000 points, 6 MB `.cdf`): read + TIC 13–25 ms per
-file; all 15 runs in 0.27 s; ion traces + peak detection 4–8 ms per file, 630–950 peaks in 236 traces;
+file before #571 (about 4 ms since); all 15 runs in 0.27 s; ion traces + peak detection 4–8 ms per file, 630–950 peaks in 236 traces;
 with deconvolution 5–10 ms per file, 13–20 components of 15–21 ions
 (`cargo test --release -p md-core --test example_data -- --nocapture`).
 The app opens all 15 as an overlay in 0.06–0.21 s (one loader thread per file; status bar shows the time).
-The whole file is read into memory first because `netcdf3` seeks per record (1.8 s per file on a
-plain `File`).
+
+#571, one pass per record variable instead of a seek per value (the reader in [NetCDF import](#netcdf-import)).
+Old and new `md-core` alternating at high priority on a busy machine, minimum / median; 11 pairs of `md-cli` on the 15 real
+runs with the library `library.txt` (same tables), 7 pairs of `examples/perf.rs` (18 M points):
+
+| Operation | before | after |
+|---|---|---|
+| `md-cli`, 15 runs, 4 in parallel | 160 / 204 ms, 84 MiB peak | 98 / 136 ms, 61 MiB peak |
+| `md-cli --untargeted --rescan`, same runs | 682 / 938 ms, 94 MiB peak | 588 / 632 ms, 64 MiB peak |
+| Reading the 15 runs one after the other, best of 9 each | 298 ms | 58 ms |
+| `perf.rs`, read `.cdf`, points as records (vendor files) | 454 / 495 ms | 89 / 148 ms |
+| `perf.rs`, read `.cdf`, one block per variable (our export) | 89 / 118 ms | 70 / 110 ms |
+
+## NetCDF import
+
+`andi::read` reads the whole file into memory and decodes the five ANDI-MS variables it needs with
+`netcdf.rs`, a reader for NetCDF-3 (classic and 64-bit offset). The vendors' files store the points as
+records: one short mass, 2 bytes of padding and one int intensity per point. The reader walks each record
+variable once from its own offset in steps of the record size, which it adds up from the header (without
+padding when there is a single record variable), and converts straight to `f32`. A file whose header leaves
+the number of records open gets it from the file size.
+
+The reader of the `netcdf3` crate (0.6.1) is not used, because it seeks for every value of a record variable,
+reserves memory for the counts a header claims (a 16-byte file asked for 64 GiB and ended the program)
+and parses the header again for every KiB of it (a 6 MB attribute took 58 s). It stays for writing.
+
+Files come from users, so reading is a trust boundary: every count and offset is checked against the
+bytes that are there before anything is allocated, with checked arithmetic. A NaN scan time, start or point count is
+refused as well. `AndiError` says what is wrong in words for users: file missing, a folder, not NetCDF, NetCDF-4 or CDF-5,
+damaged (cut off or invalid header), or an ANDI-MS variable missing.
 
 ## Peak detection
 
@@ -575,7 +604,7 @@ Opening a run in the app uses `cmp::saved_components` and `ri::saved_calibration
 becomes the run's own calibration. A `.calib` has no RT shift, so it drops a shift stored in the `.idx`;
 it wins because it is the file the user saved last (the app's "Save .calib" suggests that name). A `.cmp`
 whose apex times do not match the run's scan times, a broken file and versions 1 to 3 of `.cmp` (no sample
-to decode them from) only give a warning: the run opens with its own analysis. The ion peaks of the file
+to decode them from), or with a mass of 65 536 or more only give a warning: the run opens with its own analysis. The ion peaks of the file
 become the run's `Peak` list (`cmp::SavedComponents`), so the component panel shows S/N, sharpness and
 discrepancy for loaded components too (#126); a saved peak has no ion-trace row (`Peak::row` is 0).
 
@@ -703,12 +732,15 @@ The golden test found three porting errors in peak detection, now fixed:
 NIST text (`.sdf`, §6.3) and NIST MSP text (`.msp`, §6.4). NIST data is licensed and never committed; the
 tests use the synthetic `tests/data/synthetic-nist.sdf`.
 Library files come from users, so reading is a trust boundary: every length is checked against the
-remaining bytes before anything is allocated, check values are verified, gzip output is capped at 1 GiB,
+remaining bytes before anything is allocated, check values are verified, gzip output is capped at 100 times
+the file size (real files: 2 to 5 times; at least 16 MiB, at most 1 GiB), the lists of a file at 2 GiB in memory,
 and errors are returned instead of panics. Versions 4 and 5 carry peaks and a model peak per compound
 (§1.6, `LibraryCompound::peaks` and `model`), version 3 adds `formulas`, version 5 `mid_sizes`. Version 2
 and 3 compounds with peak records are rejected as not supported (their layout is unknown). Strings are read
 as UTF-8, falling back to Latin-1. The 40-byte peak records of versions 2 and 3 (§1.3) are kept verbatim
-as `blocks`. `tests/lbr_sample.rs` checks the sample library `lib_aa.lbr` from the old package when
+as `blocks`. An import from MSL, NIST or TargetSearch text records the file as `source`, by its name only: the old program
+wrote the full path, which often names a person. Sources a library already has are kept as they are.
+`tests/lbr_sample.rs` checks the sample library `lib_aa.lbr` from the old package when
 `MD_LBR_SAMPLE` points to it, and with `MD_LBR_V5_DIR` the version 5 files that the old program wrote and
 read back (`tools/golden/make-lbr-v5.sh`); none of these files is committed.
 

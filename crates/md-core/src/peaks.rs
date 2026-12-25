@@ -146,10 +146,11 @@ fn materialize<'a>(
     buf
 }
 
+/// Masses from here on are in no run; tables with one entry per nominal mass end there.
 const MASS_LIMIT: usize = 1 << 16;
 
 /// Nominal mass `k` for m/z in `[k - 0.5, k + 0.5)`, the same intervals `IonTraces::new` scans.
-fn nominal(mz: f32) -> Option<usize> {
+pub(crate) fn nominal(mz: f32) -> Option<usize> {
     let m = (mz + 0.5).floor();
     (m >= 0.0 && m < MASS_LIMIT as f32).then_some(m as usize)
 }
