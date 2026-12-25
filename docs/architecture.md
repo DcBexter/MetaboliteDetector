@@ -192,7 +192,8 @@ Tracked in #396.
 medians, measured at high process priority, `b424d11` is main before). The table is bit-identical. It is built on the UI thread;
 `examples/perf.rs` prints it for 1 000 substances × 200 runs. While background analyses fill the rayon pool it waits for them:
 59 ms at 1 000 × 200 (before 41 ms) and 65 ms at 5 000 × 200 (before 276 ms). Threads of its own instead of the pool stalled
-for seconds under that load. The hit index stays serial: the pool saved 5 to 30 ms once per scan, but cost more on an overloaded machine.
+for seconds under that load. Tables of up to 50 000 cells (`SERIAL_CELLS`) therefore do not use the pool: 200 × 50 takes 1 to 2 ms
+when idle either way, but under load the pool made it wait 29 ms (median) to 285 ms. The hit index stays serial: the pool saved 5 to 30 ms once per scan, but cost more on an overloaded machine.
 
 | Operation (substances × runs) | `b424d11` | #571 |
 |---|---|---|
@@ -205,7 +206,8 @@ for seconds under that load. The hit index stays serial: the pool saved 5 to 30 
 The batch table lays out only the value cells on screen, plus every text that could widen its column, so widths and scrolling
 stay the same (`cells_out_of_sight_change_nothing_on_screen`); values too long for the width of their column's heading therefore gain nothing.
 With a screen reader every cell is laid out. Files are opened up to 1 GiB at a time (`loading::Gate`): 512 MiB saved
-another 0.1 to 0.2 GiB on 10 large runs but opened them slower (one run each).
+another 0.1 to 0.2 GiB on 10 large runs but opened them slower (one run each). Measured again with the one-pass NetCDF reader,
+the limit still pays: 20 large runs 1.9 s / 4.9 GiB without it, 1.8 s / 3.7 GiB with it (medians of 7); 150 small ones do not notice.
 
 Real runs (TargetSearchData, 4 400 scans, ~745 000 points, 6 MB `.cdf`): read + TIC 13–25 ms per
 file before #571 (about 4 ms since); all 15 runs in 0.27 s; ion traces + peak detection 4–8 ms per file, 630–950 peaks in 236 traces;

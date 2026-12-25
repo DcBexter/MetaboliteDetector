@@ -742,6 +742,10 @@ fn cell(f: &Found, ions: &[u32], need: usize, s: &TableSettings) -> Option<f64> 
     (n >= need && discrepancy <= s.max_discrepancy).then(|| hit().map(|p| p.integral).sum())
 }
 
+/// Up to this many cells (about 6 ms) [`table`] does not use the rayon pool: the UI thread would wait
+/// for running analyses there.
+const SERIAL_CELLS: usize = 50_000;
+
 /// `extra` are the unknowns `add_unknowns` pooled; their indices follow the library's. `quant`
 /// picks the quant ions instead of the scan's own (`StudyResult::quant`), for a table built after
 /// the scan; a rescan has to be run again for ions the scan did not look for.
@@ -787,55 +791,57 @@ pub fn table(
         .for_each(|c| *sizes.entry(&c.0).or_default() += 1);
 
     let ordered: Vec<&RunResult> = cols.iter().map(|c| c.3).collect();
-    let mut rows: Vec<Row> = hits_by_compound(&ordered)
-        .into_par_iter()
-        .filter_map(|(compound, found)| {
-            let c = compound_of(lib, extra, compound);
-            let ions = compound_ions(c, &found, q)?;
-            let need = s.min_ions.clamp(1, ions.len().max(1));
-            let values: Vec<Option<f64>> = found
-                .iter()
-                .map(|f| cell(f.as_ref()?, &ions, need, s))
-                .collect();
-            let rts_s = (values.iter().zip(&found))
-                .map(|(v, f)| v.and(f.map(|f| f.rt_s)))
-                .collect();
-            let mut per_group: BTreeMap<&str, usize> = BTreeMap::new();
-            // The old reproducibility filter runs before the rescan: what the rescan added does not count.
-            let counts = |v: &Option<f64>, f: &Option<&Found>| match f {
-                Some(f) if !f.rescanned && f.rescued.is_empty() => v.is_some(),
-                Some(f) if !f.rescanned => {
-                    let mut plain = (*f).clone();
-                    plain.ions.retain(|p| !f.rescued.contains(&p.mass));
-                    cell(&plain, &ions, need, s).is_some()
-                }
-                _ => false,
-            };
-            for ((v, col), f) in values.iter().zip(&cols).zip(&found) {
-                if counts(v, f) {
-                    *per_group.entry(&col.0).or_default() += 1;
-                }
+    let row = |(compound, found): (usize, Vec<Option<&Found>>)| {
+        let c = compound_of(lib, extra, compound);
+        let ions = compound_ions(c, &found, q)?;
+        let need = s.min_ions.clamp(1, ions.len().max(1));
+        let values: Vec<Option<f64>> = found
+            .iter()
+            .map(|f| cell(f.as_ref()?, &ions, need, s))
+            .collect();
+        let rts_s = (values.iter().zip(&found))
+            .map(|(v, f)| v.and(f.map(|f| f.rt_s)))
+            .collect();
+        let mut per_group: BTreeMap<&str, usize> = BTreeMap::new();
+        // The old reproducibility filter runs before the rescan: what the rescan added does not count.
+        let counts = |v: &Option<f64>, f: &Option<&Found>| match f {
+            Some(f) if !f.rescanned && f.rescued.is_empty() => v.is_some(),
+            Some(f) if !f.rescanned => {
+                let mut plain = (*f).clone();
+                plain.ions.retain(|p| !f.rescued.contains(&p.mass));
+                cell(&plain, &ions, need, s).is_some()
             }
-            let reproducible = per_group
-                .iter()
-                .any(|(g, n)| *n as f64 >= s.min_reproducibility * sizes[g] as f64);
-            // Substances only rescanned in some runs have their retention time from the others.
-            let rts: Vec<f64> = found
-                .iter()
-                .flatten()
-                .filter(|f| !f.rescanned)
-                .map(|f| f.rt_s)
-                .collect();
-            reproducible.then(|| Row {
-                compound,
-                name: c.name.clone(),
-                rt_s: rts.iter().sum::<f64>() / rts.len() as f64,
-                ions,
-                values,
-                rts_s,
-            })
+            _ => false,
+        };
+        for ((v, col), f) in values.iter().zip(&cols).zip(&found) {
+            if counts(v, f) {
+                *per_group.entry(&col.0).or_default() += 1;
+            }
+        }
+        let reproducible = per_group
+            .iter()
+            .any(|(g, n)| *n as f64 >= s.min_reproducibility * sizes[g] as f64);
+        // Substances only rescanned in some runs have their retention time from the others.
+        let rts: Vec<f64> = found
+            .iter()
+            .flatten()
+            .filter(|f| !f.rescanned)
+            .map(|f| f.rt_s)
+            .collect();
+        reproducible.then(|| Row {
+            compound,
+            name: c.name.clone(),
+            rt_s: rts.iter().sum::<f64>() / rts.len() as f64,
+            ions,
+            values,
+            rts_s,
         })
-        .collect();
+    };
+    let hits = hits_by_compound(&ordered);
+    let mut rows: Vec<Row> = match hits.len() * cols.len() <= SERIAL_CELLS {
+        true => hits.into_iter().filter_map(row).collect(),
+        false => hits.into_par_iter().filter_map(row).collect(),
+    };
     rows.sort_by(|a, b| a.rt_s.total_cmp(&b.rt_s));
     let sources = cols.iter().map(|c| c.2).collect();
     let (groups, runs) = cols.into_iter().map(|(g, n, ..)| (g, n)).unzip();
