@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.2.4"
+version = "0.0.0"
 edition = "2024"
 license = "MIT"
 
@@ -22,7 +22,7 @@ rayon = "1.12.0"
 regex = "1.13.1"
 rfd = "0.18"
 ron = "0.12"
-rust-bausteine = { git = "https://github.com/DcBexter/rust-bausteine", tag = "v0.4.2", features = ["update"] }
+rust-bausteine = { git = "https://github.com/DcBexter/rust-bausteine", tag = "v0.4.5", features = ["update"] }
 serde_json = "1.0.154"
 sys-locale = "0.3.2"
 windows-registry = "0.6"

@@ -23,11 +23,26 @@ SonarQube Cloud token as the repository secret `SONAR_TOKEN`.
 
 Open Sonar issues of main, or of pull request N: `scripts/sonar-open.sh [N]` (needs Node, no token).
 
-Release: raise `version` in the root `Cargo.toml` on main, run `cargo update --workspace` so `Cargo.lock` follows,
-and describe the changes for users in `CHANGELOG.md` under `## ` + exactly that version (the release page and the
-update window show it; without an entry the release fails). Then tag that commit `v` + the same version (`vX.Y.Z`,
-or `vX.Y.Z-rc1` for `X.Y.Z-rc1`, so the updater sees the final release as newer) and push the tag.
-`.github/workflows/release.yml` builds the portable Windows exe, the setup (`packaging/windows.iss`, Inno Setup, shared part in
-[rust-bausteine](https://github.com/DcBexter/rust-bausteine)), the MSI for versions up to 0.2.3 (`packaging/metabolite-detector.wxs`,
-WiX 6) and the Linux tar.gz, and publishes them as a release (`vX.Y.Z-rc1` as a pre-release). MSI versions are numeric, so `vX.Y.Z-rc1`
-installs as `X.Y.Z` and replaces an installed `X.Y.Z` either way: tag no rc after its final release.
+## Version, news and release
+
+The version in the root `Cargo.toml` stays `0.0.0`. The shared workflows in
+[rust-bausteine](https://github.com/DcBexter/rust-bausteine/tree/main/ablauf) give a release its number and tag.
+Nobody changes the version or `NEUERUNGEN.md` by hand or pushes tags. CI checks this for every PR:
+
+- **Title:** starts with the kind of change. `feat:`, `fix:` and `perf:` count for the next version; `docs:`, `chore:`, `refactor:`,
+  `test:`, `build:` and `ci:` do not. `!` before the colon means that users have to change something: `feat!:`.
+- **News:** a PR that counts adds `neuerungen/<topic of the branch>.md` with the headings `## Neu` (German) and `## New` (English)
+  and a list under each. Only what someone notices when using the app; the release page and the update window show it.
+  If there is nothing to notice, `## Für Entwickler` is enough.
+
+Changes collect on `main`. Only when the maintainer explicitly asks for a release:
+
+```
+gh workflow run release.yml -f veroeffentlichen=true
+```
+
+`.github/workflows/release.yml` builds the portable Windows exe, the setup (`packaging/windows.iss`, Inno Setup), the MSI for
+versions up to 0.2.3 (`packaging/metabolite-detector.wxs`, WiX 6) and the Linux tar.gz, tries them and publishes them.
+Without `veroeffentlichen` it does the same without publishing.
+Afterwards the news are merged into `NEUERUNGEN.md` in the branch `neuerungen-<tag>`. Open the PR for it and merge it once the checks pass:
+`gh pr create --head neuerungen-<tag> --title "chore: Neuerungen von <tag> zusammengeführt" --body ""`.

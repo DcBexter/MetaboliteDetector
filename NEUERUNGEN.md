@@ -1,9 +1,4 @@
-# Changelog
-
-What is new for users. The app shows the entries between the installed and the newest version in its update
-window, and the release page shows them too. Newest version first, one `## X.Y.Z` heading each.
-
-## 0.2.4
+## New in 0.2.4
 
 - **Update with progress:** While a new version loads, you see how far it is, and you can cancel.
 - **Setup instead of an MSI:** The installer is now `MetaboliteDetector-Setup.exe`. An installed app changes over by itself with its next updates.
@@ -11,11 +6,11 @@ window, and the release page shows them too. Newest version first, one `## X.Y.Z
 - **Notice about new versions:** When there is a new version, a window about it opens once after the start.
 - **Statistics window:** It no longer grows by itself, and the sample table no longer covers other rows.
 
-## 0.2.3
+## New in 0.2.3
 
 - **New logo:** The app now has its own icon: in the window, the taskbar, on the desktop, in the Start menu and in the list of installed apps. The About window shows it too.
 
-## 0.2.2
+## New in 0.2.2
 
 - **See why an update is worth it:** The update window now lists what changed since your version.
 - **Never miss an update:** If there is a new version, a button appears in the menu bar and stays until you install it.
