@@ -269,7 +269,7 @@ mod tests {
     fn no_fragments_and_cancel_give_no_result() {
         let (dir, plain, _) = files("cancel");
         let (lib, table, scan) = (library(), IsotopeTable::standard(), ScanSettings::default());
-        let study = MidStudy {
+        let study = |method| MidStudy {
             labelled: std::slice::from_ref(&plain),
             unlabelled: &[],
             library: &lib,
@@ -278,19 +278,25 @@ mod tests {
             shift_reference: None,
             rescan: true,
             correction: Correction {
-                method: Method::Formula,
+                method,
                 tracer: "C",
                 table: &table,
             },
         };
-        // In the first run, and once it is scanned; `determine` has its own test.
-        for polls in [1, 5] {
-            let r = run_mid_study(&study, &Progress::default(), &Cancel::after(polls));
-            assert_eq!(r.err(), Some(MidStudyError::Cancelled), "{polls}");
-        }
+        let progress = Progress::default();
+        let cancelled = |method, polls| {
+            let r = run_mid_study(&study(method), &progress, &Cancel::after(polls));
+            r.err() == Some(MidStudyError::Cancelled)
+        };
+        assert!(cancelled(Method::Formula, 1));
+        assert_eq!(progress.done(), 0, "the scan did not see the cancel");
+        // The methods differ in `determine` only: it sees the cancel if the longer one asks more often.
+        let polls = |method| (1..).take_while(|n| cancelled(method, *n)).count();
+        let (short, long) = (polls(Method::Uncorrected), polls(Method::Formula));
+        assert!(short < long, "{short} and {long} polls");
         let none = MidStudy {
             library: &lib[..1],
-            ..study
+            ..study(Method::Formula)
         };
         assert_eq!(run(&none).err(), Some(MidStudyError::NoFragments));
         std::fs::remove_dir_all(&dir).unwrap();
