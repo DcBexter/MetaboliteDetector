@@ -352,6 +352,8 @@ mod tests {
         let user = String::from_utf8_lossy(&user.stdout).into_owned();
         let sid = user.trim().rsplit('"').nth(1).unwrap();
         let dir = dir("acl");
+        // Rights a file takes from its folder: not every temporary folder has some (GitHub's has none).
+        icacls(&dir, &["/grant", &format!("*{sid}:(OI)(CI)F")]);
         // From the folder; only this user, with all rights or without the one to delete.
         for (name, right) in [
             ("a.csv", None),
