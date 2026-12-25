@@ -125,6 +125,112 @@ const LABEL_PX: f64 = 18.0;
 /// A click this close to a component apex (along the time axis) selects the component.
 const SNAP_PX: f64 = 10.0;
 
+/// The index of a run and the points of its line.
+type RunLine = (usize, Vec<[f64; 2]>);
+
+/// The lines of the visible runs, and the lowest and highest value on them.
+fn run_lines(
+    runs: &[Run],
+    trace: fn(&Run) -> Series<'_>,
+    view: &View,
+    range: (f64, f64),
+    width: usize,
+) -> (Vec<RunLine>, Option<(f64, f64)>) {
+    let mut y_span: Option<(f64, f64)> = None;
+    let mut lines = Vec::new();
+    for (i, run) in runs.iter().enumerate() {
+        let tr = trace(run);
+        // A SIC is empty until its first job finishes.
+        if run.visible && tr.0.len() == run.minutes.len() {
+            let points = run_points(run, tr, view, range, width);
+            for q in &points {
+                let (l, h) = y_span.unwrap_or((q[1], q[1]));
+                y_span = Some((l.min(q[1]), h.max(q[1])));
+            }
+            lines.push((i, points));
+        }
+    }
+    (lines, y_span)
+}
+
+/// The y range of this frame, so the triangles do not lag behind an auto-fitted axis. Auto Y fits the
+/// axis to `y_span`, the lowest and highest value drawn, with a margin on both sides and, when `named`,
+/// room for a name on the highest peak.
+fn fit_y(
+    p: &mut egui_plot::PlotUi,
+    view: &View,
+    y_span: Option<(f64, f64)>,
+    named: bool,
+) -> (f64, f64) {
+    let Some((l, h)) = y_span.filter(|_| view.auto_y) else {
+        let b = p.plot_bounds();
+        return (b.min()[1], b.max()[1]);
+    };
+    let pad = ((h - l) * 0.05).max(f64::EPSILON);
+    // A name on the highest peak needs its own height above it.
+    let px = f64::from(p.response().rect.height()).max(2.0 * LABEL_PX);
+    let head = match named {
+        true => pad.max((h - l + pad) * LABEL_PX / (px - LABEL_PX)),
+        false => pad,
+    };
+    let (y_lo, y_hi) = (l - pad, h + head);
+    p.set_plot_bounds_y(y_lo..=y_hi);
+    (y_lo, y_hi)
+}
+
+/// A dot on the TIC at each of the component `apexes` (scans).
+fn draw_dots(p: &mut egui_plot::PlotUi, run: &Run, view: &View, apexes: &[usize]) {
+    if apexes.is_empty() {
+        return;
+    }
+    let at = |s: &usize| [view.time(run.minutes[*s]), run.tic[*s]];
+    let dots = apexes.iter().map(at).collect::<Vec<_>>();
+    p.points(Points::new(t("components", "Komponenten"), dots).radius(3.0));
+}
+
+/// A triangle at height `y` below each of the component `apexes` (scans): a bigger click target than
+/// the dot.
+fn draw_triangles(
+    p: &mut egui_plot::PlotUi,
+    run: &Run,
+    view: &View,
+    apexes: &[usize],
+    y: f64,
+    color: egui::Color32,
+) {
+    if apexes.is_empty() {
+        return;
+    }
+    let at = |s: &usize| [view.time(run.minutes[*s]), y];
+    let triangles = apexes.iter().map(at).collect::<Vec<_>>();
+    p.points(
+        Points::new(t("components", "Komponenten"), triangles)
+            .shape(egui_plot::MarkerShape::Up)
+            .radius(5.0)
+            .color(color),
+    );
+}
+
+/// Writes the names at their peaks. Hides overlapping ones, best score first (3.3 does the same).
+fn draw_names(p: &mut egui_plot::PlotUi, view: &View, labels: &[identify::Label], px_per_t: f64) {
+    let left = p.plot_bounds().min()[0];
+    let starts: Vec<f32> = labels
+        .iter()
+        .map(|l| ((view.time(l.0[0]) - left) * px_per_t) as f32)
+        .collect();
+    let widths: Vec<f32> = labels
+        .iter()
+        .map(|l| l.1.chars().count() as f32 * LABEL_CHAR_PX + LABEL_GAP_PX)
+        .collect();
+    let scores: Vec<f64> = labels.iter().map(|l| l.3).collect();
+    let keep = visible_labels(&starts, &widths, &scores);
+    for ((at, name, color, _), _) in labels.iter().zip(&keep).filter(|(_, k)| **k) {
+        let text = egui::RichText::new(name).color(*color);
+        let at = [view.time(at[0]), at[1]];
+        p.text(Text::new(t("hits", "Treffer"), at.into(), text).anchor(egui::Align2::LEFT_BOTTOM));
+    }
+}
+
 /// One chromatogram plot with a line per run and the components of run `active` as triangles, on the
 /// TIC also as dots with their names; unzoomed when `reset`, moved by `nav` (only in one of two linked
 /// plots: the link hands the change to the other); returns the clicked retention time and the snap
@@ -166,24 +272,13 @@ fn trace_plot(
         plot.show(ui, |p| {
             // Draw at most ~2 points per pixel of the visible range, whatever the file size.
             let (lo, hi) = visible_minutes(p, view);
-            let mut y_span: Option<(f64, f64)> = None;
             let width = p.response().rect.width().max(100.0) as usize;
-            let mut lines = Vec::new();
-            for (i, run) in runs.iter().enumerate() {
-                let tr = trace(run);
-                // A SIC is empty until its first job finishes.
-                if run.visible && tr.0.len() == run.minutes.len() {
-                    let points = run_points(run, tr, view, (lo, hi), width);
-                    for q in &points {
-                        let (l, h) = y_span.unwrap_or((q[1], q[1]));
-                        y_span = Some((l.min(q[1]), h.max(q[1])));
-                    }
-                    lines.push((i, points));
-                }
-            }
-            // Marks far out of sight cost time and change nothing, except where the plot fits its y axis
-            // to all its items. A view width on both sides keeps names that reach into the view.
-            let (from, to) = match !view.auto_y && p.auto_bounds().y {
+            let (lines, y_span) = run_lines(runs, trace, view, (lo, hi), width);
+            // Whether the plot fits its y axis to all its items.
+            let fits_items = !view.auto_y && p.auto_bounds().y;
+            // Marks far out of sight cost time and change nothing, except where they count for that fit.
+            // A view width on both sides keeps names that reach into the view.
+            let (from, to) = match fits_items {
                 true => (f64::NEG_INFINITY, f64::INFINITY),
                 false => (lo - (hi - lo), hi + (hi - lo)),
             };
@@ -198,76 +293,27 @@ fn trace_plot(
             if let Some(nav) = nav {
                 nav.apply(p);
             }
-            let b = p.plot_bounds();
-            // The y range of this frame, so the triangles do not lag behind an auto-fitted axis.
-            let (mut y_lo, mut y_hi) = (b.min()[1], b.max()[1]);
-            if view.auto_y
-                && let Some((l, h)) = y_span
-            {
-                let pad = ((h - l) * 0.05).max(f64::EPSILON);
-                // A name on the highest peak needs its own height above it.
-                let px = f64::from(p.response().rect.height()).max(2.0 * LABEL_PX);
-                let head = match labels.is_empty() {
-                    true => pad,
-                    false => pad.max((h - l + pad) * LABEL_PX / (px - LABEL_PX)),
-                };
-                (y_lo, y_hi) = (l - pad, h + head);
-                p.set_plot_bounds_y(y_lo..=y_hi);
-            }
-            let per_px = (y_hi - y_lo) / f64::from(p.response().rect.height()).max(1.0);
+            let (y_lo, y_hi) = fit_y(p, view, y_span, !labels.is_empty());
+            let height = f64::from(p.response().rect.height());
+            let per_px = (y_hi - y_lo) / height.max(1.0);
             for (i, points) in lines {
                 let points = md_core::thin(points, per_px * THIN_PX);
                 p.line(Line::new(runs[i].name.as_str(), points).color(color(i)));
             }
-            if named && !apexes.is_empty() {
-                let at = |s: &usize| [view.time(run.minutes[*s]), run.tic[*s]];
-                p.points(
-                    Points::new(
-                        t("components", "Komponenten"),
-                        apexes.iter().map(at).collect::<Vec<_>>(),
-                    )
-                    .radius(3.0),
-                );
+            if named {
+                draw_dots(p, run, view, &apexes);
             }
-            if !apexes.is_empty() {
-                // Triangles on the x axis: bigger click targets than the dots.
-                // With Auto Y off and the plot fitting its items itself, a triangle below the data
-                // would lower the range every frame, so it sits on the lowest data point.
-                let y = match y_span {
-                    Some((low, _)) if !view.auto_y && p.auto_bounds().y => low,
-                    _ => y_lo + 8.0 * (y_hi - y_lo) / p.response().rect.height().max(1.0) as f64,
-                };
-                let tri = apexes
-                    .iter()
-                    .map(|s| [view.time(run.minutes[*s]), y])
-                    .collect::<Vec<_>>();
-                p.points(
-                    Points::new(t("components", "Komponenten"), tri)
-                        .shape(egui_plot::MarkerShape::Up)
-                        .radius(5.0)
-                        .color(marker),
-                );
-            }
-            // Hide overlapping names, best score first (3.3 does the same).
+            // The triangles stand on the x axis. With Auto Y off and the plot fitting its items itself,
+            // a triangle below the data would lower the range every frame, so it sits on the lowest
+            // data point.
+            let y = match y_span {
+                Some((low, _)) if fits_items => low,
+                _ => y_lo + 8.0 * (y_hi - y_lo) / height.max(1.0),
+            };
+            draw_triangles(p, run, view, &apexes, y, marker);
+            let b = p.plot_bounds();
             let px_per_t = p.response().rect.width() as f64 / (b.max()[0] - b.min()[0]).max(1e-9);
-            let starts: Vec<f32> = labels
-                .iter()
-                .map(|l| ((view.time(l.0[0]) - b.min()[0]) * px_per_t) as f32)
-                .collect();
-            let widths: Vec<f32> = labels
-                .iter()
-                .map(|l| l.1.chars().count() as f32 * LABEL_CHAR_PX + LABEL_GAP_PX)
-                .collect();
-            let scores: Vec<f64> = labels.iter().map(|l| l.3).collect();
-            let keep = visible_labels(&starts, &widths, &scores);
-            for ((at, name, color, _), _) in labels.iter().zip(&keep).filter(|(_, k)| **k) {
-                let text = egui::RichText::new(name).color(*color);
-                let at = [view.time(at[0]), at[1]];
-                p.text(
-                    Text::new(t("hits", "Treffer"), at.into(), text)
-                        .anchor(egui::Align2::LEFT_BOTTOM),
-                );
-            }
+            draw_names(p, view, &labels, px_per_t);
             p.vline(VLine::new("", view.time(run.minutes[run.scan])));
             (p.pointer_coordinate(), view.minutes(SNAP_PX / px_per_t))
         })
