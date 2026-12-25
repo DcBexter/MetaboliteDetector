@@ -44,9 +44,16 @@ crates/md-core/         library: data model, import/export, analysis algorithms 
   src/search.rs         library search: spectrum and RI scores, one-to-one assignment of components
   src/batch.rs          batch quantification: many runs → substance × run table, quant ions
   src/batch/edit.rs     edits of the shown table (Edits, Act: drop or move runs and substances), hit index per run
+  src/batch/detail.rs   what lies behind a cell of that table: integral per quant ion, other library hits
+  src/batch/rescan.rs   rescan of missing quant ions in the ion traces
+  src/batch/untargeted.rs components no library entry claimed, as a temporary library over all runs
+  src/batch/samples.rs  sample table: replicate groups the file names do not tell
+  src/batch/group_stats.rs statistics of the replicate groups per substance
   src/batch/export.rs   the export file set as contents in memory (results, groups, group statistics, settings, ions); md-app writes them
   src/normalize.rs      normalisation of the batch table (internal standard, total signal, pool, z-score)
   src/view.rs           view model of the tables: display rules (missing as 0, NaN sort, digits, axis index), batch view cached per generation; hit labels on the TIC, label overlap, LABELLED_PEAKS
+  src/results.rs        result rows of one run: library match, sort order and filter of the component list
+  src/detail.rs         numbers of one component (S/N, sharpness, peak discrepancy) and its spectrum against the library's
   src/mid.rs            MID solver (corrections by sum formula, reference spectra, replicate mean)
   src/mid/report.rs     MidReport: the result of a MID scan, run and substance moves (shares `batch::pick` with the batch table), statistics, text exports (no egui)
   src/mid/study.rs      run_mid_study: a whole MID determination (MID library, shift reference, run_study, columns of missing runs) from MidStudy to MidReport
@@ -70,6 +77,7 @@ crates/md-app/          egui desktop app (binary `metabolite-detector`), drawing
   src/status.rs         bottom status bar
   src/run_list.rs       left area: the open runs, the component list below them
   src/results.rs        the component list: sortable, works without a library, ↑/↓, CSV and .cmp (rows, apex order, order and filter in md-core; the run's components keep the deconvolution order, see the untargeted test)
+  src/detail.rs         panel of the selected component, its spectrum against the library hit
   src/central.rs        centre: TIC/SIC plots, scan cursor, scan/RT entry, spectrum
   src/detected_peaks.rs Detected Peaks: ion traces of the selected component beside the spectrum
   src/view.rs           chromatogram view options (derivative, time unit, auto Y, score filter) and the run info window
@@ -81,6 +89,8 @@ crates/md-app/          egui desktop app (binary `metabolite-detector`), drawing
   src/jobs.rs           `Job<T>`: a worker thread with `Progress`, `Cancel` and panic report; dropping it cancels. `Slot<T>` holds one job of a window (start, poll with repaint, cancel); new windows take a `Slot`
   src/calibration.rs    RI calibration window (alkane search, .calib load/save)
   src/isotopes.rs       natural isotope calculator window
+  src/settings.rs       settings window, settings files, re-analysis of the open runs when they change
+  src/guided.rs         Guided/Expert mode and the four step-by-step flows
   src/mid.rs            MID window: labelled/unlabelled runs, correction, result tree, bar plots, exports
   src/export.rs         spectrum normalisation picker, CSV and PNG export of the shown plots
   src/layout.rs         list/details split, main-window areas (`Panels`, `dock`), where tool windows first open; a test opens every
@@ -89,10 +99,15 @@ crates/md-app/          egui desktop app (binary `metabolite-detector`), drawing
   src/identify.rs       library loading, hit labels on the TIC and the hit list of a component
   src/library_editor.rs library editor window (compounds, RI, quant ions, FRAG, comments; saves .mdlib)
   src/library_editor/add.rs  its "Add component" and "Copy RTs" dialogs (#80)
+  src/library_editor/extras.rs  its fields from `.lbr` versions 3 to 5: automatic quant ions, ion frequency, MID fragments
   src/batch.rs          batch quantification window and result table
   src/statistics.rs     biomarker statistics window: two-group table, box plots, PCA plots
   src/style.rs          app-wide look egui lacks (symbol font fallback, solid scroll bars, window margin, single-line text at the top, table cell padding); rules in DESIGN.md
+  src/lang.rs           UI language: every text as an English/German pair; src/errors.rs: German for md-core's errors (errors.txt)
+  src/persist.rs        saved state `app.ron`, its backup, import of the 3.3 settings
+  src/update.rs         Help → updates: what rust-bausteine needs to know, `update.txt`, update through the setup
   src/ui_tests.rs       glyph check for UI strings; ignored headless screenshot test (docs/ui-quality.md)
+  build.rs              the program icon in the Windows exe
 crates/md-cli/          headless batch quantification (binary `md-cli`), depends on `md-core` only
   src/main.rs           options, settings/library/calibration loading, CSV output
   tests/                runs the binary on the 15 example runs
@@ -985,6 +1000,23 @@ field under its old key (`LS_RI_DIFF=10`, ranges as `73:75;147:148`, `PEAK_DETEC
 not know are written back unchanged. `language` is `en` or `de` (S8), saved only once the user picks a
 language other than the system's; without it the app follows the system language.
 
+Every value is checked at start: a bad value keeps its default, and each field `GcmsSettings::validate`
+names falls back (`sanitized`, in md-core) to its default until the settings pass; the Settings window then opens with
+the message. `persist::guard` reads `app.ron` before eframe does: a good file is copied to `app.ron.bak`, a damaged one is
+replaced by that copy (without one it becomes the backup and the defaults are used). A library that is missing at start (a drive not mounted) is not opened but kept.
+Paths are saved absolute; a recent run that is clicked leaves the list until it loads again.
+
+First start (no `app.ron`): the old 3.3 settings are imported once and the Settings window says so. Sources:
+`HKCU\Software\TU-Braunschweig\MetaboliteDetector` in the registry on Windows, else
+`$XDG_CONFIG_HOME` or `~/.config` + `/TU-Braunschweig/MetaboliteDetector.conf` (Qt INI: quoting,
+`\xHH`/`\0` escapes; `LS_RESOLUTION` is a `@Variant` float, type 135, big-endian; Qt on Windows writes ints as
+`REG_DWORD` and that value as `REG_BINARY` UTF-16). A saved value wins over the default (`LS_RI_DIFF` 10 over
+20). `AN_BP_HEIGHT` and `MASS_FILTER` are read as `AN_MIN_HEIGHT_BP` and `LS_MASS_FILTER` (Inferred: same
+meaning and default); non-empty old range lists are not decoded. `rc_lib_file`, `rc_lib_nist_file` and
+`rc_open_file` become the libraries and the first recent run, `[GUI] size` the window size; other
+`[Algorithm]` keys (`baseline_correction`, `rc_*`) are kept for later versions, `LS_CUTOFF` and
+`[GUI] axes_label`/`peak_label` are read, the `[GUI]` window state blobs are not.
+
 ## UI language
 
 S8, #257. `md-app/src/lang.rs`: every UI text is an English/German pair at its call site, `lang::t` for
@@ -1007,7 +1039,7 @@ Stored texts (#341): a note, an error or the RI source that is shown later is a 
 `Msg::new(|| ...)` (or `msg!`, `tf!` as a `Msg`) runs its text once per language and keeps both; the language is
 picked when it is drawn (`&*msg`), so a switch changes texts already on screen. `md-core` texts and file names
 enter through `Msg::from(String)`, the German side through `errors::text`. Jobs build a `Msg` too, so the language
-of the worker thread does not matter (`jobs::poll_job` returns `Result<T, Msg>`). egui_plot hides a curve by its
+of the worker thread does not matter (`Job::poll` returns `Result<T, Msg>`). egui_plot hides a curve by its
 id, which is its name unless set: a curve with a translated name needs a fixed `.id(...)` when its plot has a legend.
 
 ## Guided mode
@@ -1021,23 +1053,6 @@ MID) in its own window: "Step x of n", Back, Next (once the step's input is ther
 the window". Each step draws a building block of the expert window (`Calibration::contents`, `Batch::runs_row`,
 `MidWindow::settings`, …) on the same state, so the flow ends in that window with its values set. Every
 string of the module is in `guided::text` for the translation (S8).
-
-Every value is checked at start: a bad value keeps its default, and each field `GcmsSettings::validate`
-names falls back (`sanitized`, in md-core) to its default until the settings pass. Then, or when eframe could not parse `app.ron` (our
-key is missing from an existing file), the file is copied to `app.ron.<unix s>.bak` and the Settings window
-opens with the message. A library that is missing at start (a drive not mounted) is not opened but kept.
-Paths are saved absolute; a recent run that is clicked leaves the list until it loads again.
-
-First start (no `app.ron`): the old 3.3 settings are imported once and the Settings window says so. Sources:
-`HKCU\Software\TU-Braunschweig\MetaboliteDetector` (through `reg query`) on Windows, else
-`$XDG_CONFIG_HOME` or `~/.config` + `/TU-Braunschweig/MetaboliteDetector.conf` (Qt INI: quoting,
-`\xHH`/`\0` escapes; `LS_RESOLUTION` is a `@Variant` float, type 135, big-endian; Qt on Windows writes ints as
-`REG_DWORD` and that value as `REG_BINARY` UTF-16). A saved value wins over the default (`LS_RI_DIFF` 10 over
-20). `AN_BP_HEIGHT` and `MASS_FILTER` are read as `AN_MIN_HEIGHT_BP` and `LS_MASS_FILTER` (Inferred: same
-meaning and default); non-empty old range lists are not decoded. `rc_lib_file`, `rc_lib_nist_file` and
-`rc_open_file` become the libraries and the first recent run, `[GUI] size` the window size; other
-`[Algorithm]` keys (`baseline_correction`, `rc_*`) are kept for later versions, `LS_CUTOFF` and
-`[GUI] axes_label`/`peak_label` are read, the `[GUI]` window state blobs are not.
 
 ## Updates
 
@@ -1057,7 +1072,7 @@ so md-cli beside it is replaced too: saved to a fresh temp dir; a hidden PowerSh
 environment variables) waits for the app to exit, runs the setup with `/SILENT /CURRENTUSER /NORESTART`, removes the
 temp dir and starts the exe again. The setup exists from 0.2.4 on, so older versions are not offered there. In
 `%ProgramFiles%\MetaboliteDetector` (MSI with `ALLUSERS=1`, setup with `/ALLUSERS`) the app only points to the setup.
-Versions up to 0.2.3 look for `MetaboliteDetector-<version>-windows-x64.msi`, so 0.2.4 is published with the MSI as well.
+Versions up to 0.2.3 look for `MetaboliteDetector-<version>-windows-x64.msi`, so every release still contains the MSI.
 The setup (`packaging/windows.iss`) removes an MSI installation before it copies its files, unless one of them is in use:
 then it fails and the previous version stays. Without administrator rights it leaves an installation for all users alone
 and offers to start itself again with `/ALLUSERS`.
@@ -1081,13 +1096,15 @@ tests run instead of skipping.
 
 `.github/workflows/ci.yml` runs for every non-draft PR and every push to `main`, with no paths filter, because the required
 checks must report on every PR. Ubuntu runs `cargo fmt --check`, Clippy (warnings fail), the tests through `cargo llvm-cov` and the
-Sonar scan, so Linux builds once for both; Windows only runs the tests, since no code is platform-specific. PRs without changes to
+Sonar scan, so Linux builds once for both; Windows only runs the tests: little code is platform-specific
+(`cfg(windows)` in `persist.rs`, `update.rs` and `build.rs`), and Clippy does not see it. PRs without changes to
 `crates/`, the Cargo files, the toolchain, `sonar-project.properties` or the workflow skip the build and only run the Sonar scan;
 `main` always builds. CI builds without debug info. The summary job `CI` fails unless both OS jobs succeeded; it is the required CI
 result for `main`. It does not fetch the example data, so those tests skip themselves;
 run them locally. Only `main` saves the cargo cache; PRs restore it. The cache key
 follows `rust-toolchain.toml` and `Cargo.lock`, not the toolchains a runner image happens to preinstall
-(CI uninstalls those before restoring the cache).
+(CI uninstalls those before restoring the cache). `.github/workflows/codeql.yml` skips drafts too. `release.yml` keeps its own
+cache per pull request, because its release build shares nothing with CI's.
 
 ## Compatibility goals
 

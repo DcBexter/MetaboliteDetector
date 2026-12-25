@@ -52,6 +52,22 @@ of the version you want from the [releases page](https://github.com/DcBexter/Met
 asks whether to continue as an administrator. Without windows, for example to install on many computers:
 `MetaboliteDetector-Setup.exe /ALLUSERS /VERYSILENT`, as an administrator.
 
+## Privacy
+
+Your measurements stay on your computer: the app never uploads runs, libraries, results or usage data. `md-cli` never
+goes online.
+
+- **What goes online:** only the update functions, that is the search at start, the update entries in **Help**,
+  **What's new?** and an installation you clicked. They fetch the versions of this app from GitHub. As with every
+  website, GitHub sees your internet address, and the request names the app and its version. Links in the app open in your browser.
+- **Switching it off:** clear **Check for updates at start** in **Help → About MetaboliteDetector…**. Then the app only
+  goes online when you use one of these entries.
+- **What the app saves:** settings, window layout, the paths of your recent files and libraries, and the last update
+  search. They are in `%APPDATA%\MetaboliteDetector` (Windows) or `~/.config/metabolite-detector` (Linux);
+  **Help → Open log folder** shows that folder.
+- **Deleting it:** close the app and delete the folder. Removing the app alone leaves it there. The next start
+  begins fresh and, as at the very first start, imports the settings of version 3.3 if there are any.
+
 ## Load runs
 
 **File → Open chromatograms…** (or the button on the start screen), or pass files on the command line.
@@ -149,7 +165,8 @@ calibration…** (m/z calibration of FastFlight raw data, saved as `.mzcalib`).
 
 ## Big studies without a window: `md-cli`
 
-`md-cli` (in the Linux package, or `cargo run --release -p md-cli --`) runs the batch quantification
+`md-cli` (in the Linux package and, on Windows, in the folder of the installed app; from source:
+`cargo run --release -p md-cli --`) runs the batch quantification
 headless and writes the substance × run table as CSV:
 
 ```sh

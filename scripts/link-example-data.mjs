@@ -5,6 +5,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, symlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+if (process.argv.length > 2) { console.error('usage: node scripts/link-example-data.mjs (no options)'); process.exit(2); }
+
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const root = git('rev-parse', '--show-toplevel');
 const main = dirname(git('rev-parse', '--path-format=absolute', '--git-common-dir'));
