@@ -13,6 +13,7 @@
 //! A damaged file is replaced by that copy (#286, #288). Two open windows: the last one to save wins
 //! for settings, panels and libraries; the recent files are merged with the file on disk (#287).
 
+use rust_bausteine::look::menu_button;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -591,7 +592,7 @@ impl App {
     pub fn recent_menu(&mut self, ui: &mut egui::Ui) {
         let empty = self.saved.recent.is_empty();
         ui.add_enabled_ui(!empty, |ui| {
-            ui.menu_button(t("Open recent", "Zuletzt geöffnet"), |ui| {
+            menu_button(ui, t("Open recent", "Zuletzt geöffnet"), |ui| {
                 for p in self.saved.recent.clone() {
                     let name = p.file_name().unwrap_or(p.as_os_str()).to_string_lossy();
                     if ui

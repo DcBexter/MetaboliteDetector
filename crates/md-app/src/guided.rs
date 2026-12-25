@@ -4,6 +4,7 @@
 //! In Guided mode the expert options of the windows sit in a closed "Advanced" section.
 
 use eframe::egui;
+use rust_bausteine::look::menu_button;
 
 use crate::App;
 use crate::lang::t;
@@ -449,7 +450,7 @@ pub fn switch(ui: &mut egui::Ui, mode: &mut Mode) {
 impl App {
     /// Analysis → Step by step: the four flows, in both modes.
     pub fn flows_menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button(text::menu(), |ui| {
+        menu_button(ui, text::menu(), |ui| {
             for f in Flow::ALL {
                 let (name, hint, _) = text::flow(f);
                 if ui.button(name).on_hover_text(hint).clicked() {

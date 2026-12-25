@@ -1,6 +1,7 @@
 //! Library editor (F18): edits a copy of the open library, or a new one, and saves it as `.mdlib`
 //! (docs/architecture.md, Libraries). It never writes `.lbr` or `.msl` files.
 
+use rust_bausteine::look::menu_button;
 use std::path::{Path, PathBuf};
 
 use crate::layout::ToolWindow;
@@ -171,7 +172,7 @@ impl LibraryEditor {
     /// "Export MSL" with the three types of the old export dialog; only `.msl` files are written.
     /// `fwhm` is `SF_FWHM` of the centroiding.
     fn export_menu(&mut self, ui: &mut egui::Ui, stem: &str, fwhm: f64) {
-        ui.menu_button(t("Export MSL", "MSL exportieren"), |ui| {
+        menu_button(ui, t("Export MSL", "MSL exportieren"), |ui| {
             for (kind, label) in [
                 (MslType::Nominal, "MSL Nominal"),
                 (MslType::Profile, "MSL Profile"),

@@ -2,6 +2,7 @@
 //! hands over the screen area of the plot and its layer; the file is written after the next frame
 //! (PNG, image: egui's screenshot) or at the end of the current one (SVG, PDF: the frame's shapes).
 
+use rust_bausteine::look::menu_button;
 use std::path::PathBuf;
 
 use eframe::egui;
@@ -74,7 +75,7 @@ fn size_id() -> egui::Id {
 
 /// A "Save plot" menu button for a plot's own window.
 pub fn button(ui: &mut egui::Ui, area: Area, stem: &str) {
-    ui.menu_button(t("Save plot…", "Grafik speichern…"), |ui| {
+    menu_button(ui, t("Save plot…", "Grafik speichern…"), |ui| {
         entries(ui, area, stem);
     });
 }

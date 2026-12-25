@@ -1,6 +1,7 @@
 //! Spectrum normalisation and export of the shown chromatogram and spectrum as CSV, clipboard text
 //! or picture (see `plot_export`). Table rows come from the same numbers the plots draw.
 
+use rust_bausteine::look::menu_button;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
@@ -165,7 +166,7 @@ impl App {
                 false,
             ),
         ] {
-            ui.menu_button(label, |ui| {
+            menu_button(ui, label, |ui| {
                 // Built only while the menu is open.
                 let table = if chromatogram {
                     self.chromatogram_table()

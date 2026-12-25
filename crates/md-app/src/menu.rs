@@ -4,6 +4,7 @@ use eframe::egui;
 use md_core::andi::AndiError;
 use md_core::centroid::{CentroidSettings, ExportKind, reduce};
 use md_core::job::Cancel;
+use rust_bausteine::look::menu_button;
 
 use crate::lang::{Msg, t, tf};
 use crate::layout::ToolWindow;
@@ -14,14 +15,14 @@ impl App {
     pub fn menu_bar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("menu").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
-                ui.menu_button(t("File", "Datei"), |ui| self.file_menu(ui));
-                ui.menu_button(t("Analysis", "Analyse"), |ui| self.analysis_menu(ui));
-                ui.menu_button(t("View", "Ansicht"), |ui| {
+                menu_button(ui, t("File", "Datei"), |ui| self.file_menu(ui));
+                menu_button(ui, t("Analysis", "Analyse"), |ui| self.analysis_menu(ui));
+                menu_button(ui, t("View", "Ansicht"), |ui| {
                     for (on, name, hint) in self.panels.toggles() {
                         ui.checkbox(on, name).on_hover_text(hint);
                     }
                 });
-                ui.menu_button(t("Help", "Hilfe"), |ui| self.help_menu(ui));
+                menu_button(ui, t("Help", "Hilfe"), |ui| self.help_menu(ui));
                 self.updater.notice(ui);
             });
         });
@@ -288,7 +289,7 @@ impl App {
             ui.separator();
         }
         if !self.runs.is_empty() {
-            ui.menu_button(t("Export as NetCDF", "Als NetCDF exportieren"), |ui| {
+            menu_button(ui, t("Export as NetCDF", "Als NetCDF exportieren"), |ui| {
                 self.netcdf_menu(ui)
             });
         }
