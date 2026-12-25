@@ -74,6 +74,7 @@ model peak check value mismatch	Prüfwert des Modellpeaks stimmt nicht
 truncated, {} more bytes expected	Abgeschnitten, es fehlen {} Bytes
 count {} exceeds the remaining data	Die Anzahl {} übersteigt die restlichen Daten
 {}: component at scan {} ({} ms) is not from this run	{}: Die Komponente bei Scan {} ({} ms) gehört nicht zu diesem Lauf
+{}: mass {} is not plausible	{}: Die Masse {} ist nicht plausibel
 {}: scan number {} is not plausible	{}: Die Scannummer {} ist nicht plausibel
 {}: component at scan {} does not fit a run of {} scans	{}: Die Komponente bei Scan {} passt nicht zu einem Lauf mit {} Scans
 # library.rs: MSL
