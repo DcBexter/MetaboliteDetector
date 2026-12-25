@@ -731,7 +731,9 @@ and errors are returned instead of panics. Versions 4 and 5 carry peaks and a mo
 (§1.6, `LibraryCompound::peaks` and `model`), version 3 adds `formulas`, version 5 `mid_sizes`. Version 2
 and 3 compounds with peak records are rejected as not supported (their layout is unknown). Strings are read
 as UTF-8, falling back to Latin-1. The 40-byte peak records of versions 2 and 3 (§1.3) are kept verbatim
-as `blocks`. `tests/lbr_sample.rs` checks the sample library `lib_aa.lbr` from the old package when
+as `blocks`. An import from MSL, NIST or TargetSearch text records the file as `source`, by its name only: the old program
+wrote the full path, which often names a person. Sources a library already has are kept as they are.
+`tests/lbr_sample.rs` checks the sample library `lib_aa.lbr` from the old package when
 `MD_LBR_SAMPLE` points to it, and with `MD_LBR_V5_DIR` the version 5 files that the old program wrote and
 read back (`tools/golden/make-lbr-v5.sh`); none of these files is committed.
 

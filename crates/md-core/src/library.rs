@@ -468,14 +468,22 @@ pub fn is_nist(path: impl AsRef<Path>) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("sdf"))
 }
 
+/// Records the imported file in every compound like the old program, but by its name only: a saved
+/// library is passed on, and a folder often names a person.
+fn note_import(compounds: &mut [LibraryCompound], path: &Path) {
+    let path = path.to_string_lossy();
+    // Both separators on every system: a path may come from a script or a network share.
+    let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
+    for c in compounds {
+        c.sources.push(format!("Initial import from {name}"));
+    }
+}
+
 /// Imports NIST text (see [`parse_nist`]); each compound records the file as its source.
 pub fn import_nist(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, LibraryError> {
     let path = path.as_ref();
     let mut compounds = parse_nist(&text(&std::fs::read(path)?))?;
-    for c in &mut compounds {
-        c.sources
-            .push(format!("Initial import from{}", path.display()));
-    }
+    note_import(&mut compounds, path);
     Ok(compounds)
 }
 
@@ -553,10 +561,7 @@ fn nist_record(fields: &[(&str, String)]) -> Option<LibraryCompound> {
 pub fn import_msl(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, LibraryError> {
     let path = path.as_ref();
     let mut compounds = parse_msl(&text(&std::fs::read(path)?))?;
-    for c in &mut compounds {
-        c.sources
-            .push(format!("Initial import from{}", path.display()));
-    }
+    note_import(&mut compounds, path);
     Ok(compounds)
 }
 
@@ -564,10 +569,7 @@ pub fn import_msl(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, Librar
 pub fn import_targetsearch(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, LibraryError> {
     let path = path.as_ref();
     let mut compounds = parse_targetsearch(&text(&std::fs::read(path)?))?;
-    for c in &mut compounds {
-        c.sources
-            .push(format!("Initial import from{}", path.display()));
-    }
+    note_import(&mut compounds, path);
     Ok(compounds)
 }
 
@@ -1370,6 +1372,25 @@ fn unescape(s: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_import_records_the_file_name_without_folders() {
+        for path in [
+            r"C:\Users\Erika\lib.msl",
+            "/home/erika/lib.msl",
+            r"\\host/share\lib.msl",
+            "lib.msl",
+        ] {
+            let mut c = [LibraryCompound::new("A")];
+            note_import(&mut c, Path::new(path));
+            assert_eq!(c[0].sources, ["Initial import from lib.msl"]);
+        }
+        // What a library already says stays as it is.
+        let mut old = LibraryCompound::new("A");
+        old.sources = vec![r"Initial import fromC:\Users\Erika\old.msl".into()];
+        let back = parse_mdlib(&write_mdlib(std::slice::from_ref(&old))).unwrap();
+        assert_eq!(back[0].sources, old.sources);
+    }
+
     #[test]
     fn gzip_bombs_are_refused() {
         use std::io::Write as _;
