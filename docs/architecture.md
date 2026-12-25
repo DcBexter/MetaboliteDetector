@@ -906,7 +906,7 @@ egui's own window screenshot, so it looks exactly like the screen.
 
 Every file the user saves (exports, libraries, settings, calibrations, `app.ron.bak`) goes through `md_core::atomic`:
 a new `<name>.<pid>-<n>.part` beside the target, synced to disk and put in its place, so a full disk or a crash
-leaves the old file whole. A symlink stays a link, the rights of an existing file stay, and a read-only or locked
+leaves the old file whole (exceptions below). A symlink stays a link, the rights of an existing file stay, and a read-only or locked
 file is an error instead of being replaced. Only eframe's own `app.ron` is not written this way (see `persist.rs`).
 
 - **Windows:** a new file has the rights (ACL) of its folder, and a rename keeps them. So when a file is replaced, its
@@ -916,19 +916,25 @@ file is an error instead of being replaced. Only eframe's own `app.ron` is not w
   forbidden in the workspace, so the call comes from `winsafe` (MIT, no dependencies, feature `kernel` only). FAT and
   exFAT have no ACLs; there a plain `.part` is renamed.
 - **Written in place (Windows):** a file that another program reads without allowing its replacement, that the user may
-  not delete, on a drive without hard links or with a path over 260 characters. The new contents first go to a file in
-  the user's temp folder that no other program can open and that Windows deletes when it is closed, also after a kill.
+  not delete, in a folder where the user may not create files, on a drive without hard links or with a path over 260
+  characters. The new contents first go to a file in the user's temp folder that no other program can open and that
+  Windows deletes when it is closed, also after a kill. A rename that fails, e.g. because the same file was saved a
+  moment ago, is not tried again either: the finished `.part` is then copied into the old file.
   The space is reserved before the first old byte is overwritten, so a full disk changes nothing. A crash or a lost
   network drive during this last copy leaves the old file half written, and the new contents have to be saved again.
   If the other program does not allow writing either, saving is an error, the old file stays and nothing is left over.
-- **Unix:** a rename; the `.part` is created with the mode of the old file.
+- **Unix:** a rename; the `.part` is created with the mode of the old file. Nothing is written in place, so saving is an
+  error in a folder where the user may not create files, even if the file itself is writable.
 - **Not kept:** the owner (it becomes the user who writes; on Unix also the group, so a mode like 0640 then holds for the
   main group of that user), other hard links (they keep the old contents), ACLs and extended attributes on Unix. A
   symlink to a missing file is replaced by the file.
 - **After a crash** or a kill the `.part` stays, with the rights of the file it was meant for; nothing but "Export all
-  runs" clears it, for `.cdf` files in its folder. If only the power fails, the file in the temp folder can stay too. If
-  `ReplaceFileW` stops halfway, a second name of the old file can stay (`<name>~RF….TMP`); it can be deleted.
+  runs" clears it, for `.cdf` files in its folder. If only the power fails, the file in the temp folder can stay too. A
+  kill while Windows copies the rights can leave two files: an empty `.part` with the rights of the folder, and a second
+  name of the old file (another `.part` or `<name>~RF….TMP`, which also stays if `ReplaceFileW` itself stops halfway).
+  Both can be deleted, but not edited: the second name is the old file itself.
 - Two programs that write the same file at once: one of them wins with its whole file; the other may get an error.
+- **Not tested:** folders that OneDrive syncs, FAT and exFAT drives, and network drives of other systems.
 
 ## Component panel and spectrum comparison
 
