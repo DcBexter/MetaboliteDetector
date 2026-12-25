@@ -32,7 +32,7 @@ function stays reachable in both modes.
 Settings, window layout, recent files (**File → Open recent**) and the library paths are saved between starts. At
 the very first start the app imports your old 3.3 settings if it finds them. Shortcuts are shown in the menus:
 Ctrl+O open, Ctrl+S save components, Ctrl+E export CSV, Ctrl+L add component to library, Ctrl+Q quit, F1 manual.
-**Help** also has **What's new?** (the changes of every version, in the browser), **Open log folder** and **About**
+**Help** also has **What's new?** (the changes of every version), **Open log folder** and **About**
 (version, authors, how to cite, licences, and the switch for the update search).
 
 ## Updates

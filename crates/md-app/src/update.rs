@@ -213,13 +213,12 @@ impl Updater {
         if ui
             .button(t("What's new?", "Was ist neu?"))
             .on_hover_text(t(
-                "The changes of every version, in the browser",
-                "Die Änderungen jeder Version, im Browser",
+                "The changes of every version",
+                "Die Änderungen jeder Version",
             ))
             .clicked()
         {
-            ui.ctx()
-                .open_url(egui::OpenUrl::new_tab(format!("{REPO}/releases")));
+            self.library.whats_new(ui.ctx());
         }
     }
 
