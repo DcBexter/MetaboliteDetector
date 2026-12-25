@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use md_core::job::Cancel;
@@ -33,10 +33,19 @@ impl Gate {
     }
 
     /// Waits until a file of `size` bytes fits in; one of any size does when nothing else loads.
-    fn enter(&self, size: u64) -> Turn<'_> {
-        let busy = self.busy.lock().unwrap();
-        let full = |busy: &mut u64| *busy > 0 && *busy + size > Self::BYTES;
-        *self.done.wait_while(busy, full).unwrap() += size;
+    /// A set `cancel` ends the wait within 0.1 s.
+    fn enter(&self, size: u64, cancel: &Cancel) -> Turn<'_> {
+        let mut busy = self.busy.lock().unwrap();
+        while *busy > 0 && *busy + size > Self::BYTES && !cancel.is_cancelled() {
+            busy = (self
+                .done
+                .wait_timeout(busy, Duration::from_millis(100))
+                .unwrap())
+            .0;
+        }
+        *busy += size;
+        // Not under the lock, which `Turn` takes when it is dropped.
+        drop(busy);
         Turn(self, size)
     }
 }
@@ -55,7 +64,7 @@ impl Drop for Turn<'_> {
 /// stops before the analysis and inside it.
 fn load_run(p: &Path, key: Key, correct: bool, cancel: &Cancel) -> Result<Loaded, Msg> {
     // A missing file fails when it is read.
-    let _turn = GATE.enter(p.metadata().map_or(0, |m| m.len()));
+    let _turn = GATE.enter(p.metadata().map_or(0, |m| m.len()), cancel);
     // Cancelled while it waited.
     if cancel.is_cancelled() {
         return Err(format!("{}: cancelled", p.display()).into());
@@ -210,12 +219,16 @@ mod tests {
 
     #[test]
     fn small_files_load_together_and_large_ones_take_turns() {
-        let gate = Gate::new();
-        let small: Vec<_> = (0..100).map(|_| gate.enter(6 << 20)).collect();
+        let (gate, cancel) = (Gate::new(), Cancel::default());
+        let small: Vec<_> = (0..100).map(|_| gate.enter(6 << 20, &cancel)).collect();
         std::thread::scope(|s| {
-            let large = s.spawn(|| drop(gate.enter(2 * Gate::BYTES)));
-            std::thread::sleep(std::time::Duration::from_millis(50));
+            let large = s.spawn(|| drop(gate.enter(2 * Gate::BYTES, &cancel)));
+            std::thread::sleep(Duration::from_millis(50));
             assert!(!large.is_finished());
+            // A cancelled one does not wait for its turn.
+            let cancelled = Cancel::default();
+            cancelled.cancel();
+            drop(gate.enter(2 * Gate::BYTES, &cancelled));
             drop(small);
             large.join().unwrap();
         });
