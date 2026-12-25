@@ -24,7 +24,7 @@ rayon = "1.12.0"
 regex = "1.13.1"
 rfd = "0.18"
 ron = "0.12"
-rust-bausteine = { git = "https://github.com/DcBexter/rust-bausteine", tag = "v0.4.12", features = ["look", "update", "window"] }
+rust-bausteine = { git = "https://github.com/DcBexter/rust-bausteine", tag = "v0.4.13", features = ["look", "update", "window"] }
 serde_json = "1.0.154"
 sys-locale = "0.3.2"
 windows-registry = "0.6"
