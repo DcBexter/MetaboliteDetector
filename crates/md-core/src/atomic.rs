@@ -108,7 +108,7 @@ enum Old {
 fn old(path: &Path) -> io::Result<Old> {
     // Opened as if to overwrite it: the rename alone would also replace a write-protected file.
     match open(OpenOptions::new().write(true), path) {
-        Ok(f) => Ok(match f.metadata().ok().filter(|m| m.is_file()) {
+        Ok(f) => Ok(match f.metadata().ok().filter(fs::Metadata::is_file) {
             Some(m) => Old::File(m.permissions()),
             None => Old::Device(f),
         }),
