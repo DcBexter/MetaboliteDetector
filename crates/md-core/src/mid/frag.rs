@@ -49,7 +49,8 @@ fn frag(c: &LibraryCompound) -> Option<&String> {
 /// Writes the three tables of the old export for `compounds` (library substance and its index in
 /// `Found::compound`, in table order): retention times in minutes (-1 where a run lacks the
 /// substance), total ion counts of each fragment, and each ion's share of its fragment's total. A tab or
-/// line break in a name, which would shift the columns, becomes a space.
+/// line break in a name, which would shift the columns, becomes a space. No formula guard as in
+/// [`crate::csv`]: this is the tab-separated format of 3.3, whose readers would take the `'` for a part of the name.
 pub fn frag_export(runs: &[RunResult], compounds: &[(usize, &LibraryCompound)]) -> FragExport {
     let names: Vec<String> = (runs.iter())
         .map(|r| {
