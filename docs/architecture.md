@@ -13,6 +13,7 @@ The old Qt5/C++ version (3.3, 2020) is the behavioural reference; its features a
 | File dialogs | rfd | Native dialogs on every OS. |
 | UI language | `sys-locale`, app only | The system language as the default (S8); already in the tree through winit. See [UI language](#ui-language). |
 | NetCDF | own reader (`netcdf.rs`), `netcdf3` (pure Rust) for writing | ANDI-MS files are NetCDF-3; no libnetcdf/HDF5 C dependency to ship on Windows. Why not `netcdf3` for reading: see [NetCDF import](#netcdf-import). |
+| Replacing files | `winsafe`, Windows only | Safe wrapper of `ReplaceFileW`, which keeps the access rights of the old file. See [Export](#spectrum-normalisation-and-export). |
 | Parallelism | rayon | Data-parallel loops over scans, ions and files. |
 | Updates | [rust-bausteine](https://github.com/DcBexter/rust-bausteine), app only | Shared by the maintainer's egui programs: looks for releases on GitHub, verifies the download, exchanges the binaries and shows the windows. See [Updates](#updates). |
 | R console | Not ported directly | RInside tied the old app to a Linux R install. Decision (#26): no embedded R. The batch table exports as CSV (`Table::write_csv`, shared by app and md-cli) and `scripts/r/load_results.R` loads it as `data` like the old console. Optional embedded scripting later. |
@@ -67,7 +68,7 @@ crates/md-core/         library: data model, import/export, analysis algorithms 
   src/spectrum.rs       spectrum normalisation (none, base peak, unit, relative)
   src/stats.rs          two-group biomarker table (Welch/paired t-test), five-number summary, PCA
   src/csv.rs            text rules of every table export (quoting, formula guard) and the CSV of plotted series
-  src/atomic.rs         writes a user's file all or nothing (new file beside it, then renamed)
+  src/atomic.rs         writes a user's file all or nothing (new file beside it, then exchanged)
   examples/perf.rs      performance smoke test on synthetic large runs
   examples/batch.rs     batch quantification timing on real files
   tests/                integration tests (example data, golden test against the old version)
@@ -257,9 +258,11 @@ reserves memory for the counts a header claims (a 16-byte file asked for 64 GiB 
 and parses the header again for every KiB of it (a 6 MB attribute took 58 s). It stays for writing.
 
 Files come from users, so reading is a trust boundary: every count and offset is checked against the
-bytes that are there before anything is allocated, with checked arithmetic. A NaN scan time, start or point count is
-refused as well. `AndiError` says what is wrong in words for users: file missing, a folder, not NetCDF, NetCDF-4 or CDF-5,
-damaged (cut off or invalid header), or an ANDI-MS variable missing.
+bytes that are there before anything is allocated, with checked arithmetic. All variables read together may not have
+more bytes than the file, so a small file whose variables share their bytes cannot fill the memory (10 MB took
+3.2 GiB). A NaN scan time, start or point count is refused as well. `AndiError` says what is wrong in words for
+users: file missing, a folder, not NetCDF, NetCDF-4 or CDF-5, damaged (cut off, invalid header or overlapping
+variables), or an ANDI-MS variable missing.
 
 ## Peak detection
 
@@ -902,9 +905,21 @@ chosen normalisation) as CSV through `md_core::csv::write_columns`, and each plo
 egui's own window screenshot, so it looks exactly like the screen.
 
 Every file the user saves (exports, libraries, settings, calibrations, `app.ron.bak`) goes through `md_core::atomic`:
-a new `<name>.<pid>-<n>.part` beside the target, synced to disk and renamed over it, so a full disk or a crash
+a new `<name>.<pid>-<n>.part` beside the target, synced to disk and put in its place, so a full disk or a crash
 leaves the old file whole. A symlink stays a link, the rights of an existing file stay, and a read-only or locked
 file is an error instead of being replaced. Only eframe's own `app.ron` is not written this way (see `persist.rs`).
+
+- **Windows:** an existing file is exchanged with `ReplaceFileW`, which keeps its ACL, creation time and alternate
+  streams; a rename gives it the rights of the folder. `unsafe` is forbidden in the workspace, so the call comes from
+  `winsafe` (MIT, no dependencies, feature `kernel` only). Where the exchange fails (some network drives, a file
+  another program is reading, no right to delete, a path over 260 characters), the finished `.part` becomes `.new` and
+  its contents are written into the old file; `.new` is deleted once that is on disk. After an error or a crash in this
+  step the old file may be half written, but `.new` holds all of the new contents and the error names it.
+- **Unix:** a rename with the mode of the old file.
+- **Not kept:** the owner (it becomes the user who writes), other hard links (they keep the old contents), ACLs and
+  extended attributes on Unix. A symlink to a missing file is replaced by the file.
+- **After a crash** or a kill the `.part` stays; nothing but "Export all runs" clears it, for `.cdf` files in its folder.
+- Two programs that write the same file at once: one of them wins with its whole file; the other may get an error.
 
 ## Component panel and spectrum comparison
 
@@ -948,7 +963,8 @@ fragment over the labelled (and unlabelled) runs; library spectrum and sum formu
 Substances are solved in parallel (rayon); `examples/perf.rs` times 1 000 substances × 200 runs. The batch
 window's "Export MIDs (FRAG)" writes the old export of the `FRAG` feature, e.g. `(174/8)(261/5)`, from the
 shown table (`mid::frag_export`). In these 3.3 text formats a tab or line break in a name becomes a space
-(`csv::one_line`). The worker also computes the mean and standard error of the labelled
+(`csv::one_line`). They are the one exception to the formula guard of `csv.rs`, also when saved as `mids.csv`: scripts
+made for 3.3 read them and would see a leading `'` as part of the name, so a name that starts with `=` stays as it is. The worker also computes the mean and standard error of the labelled
 runs (`mid::group_stat`, per-run methods) and the old result window's text exports (`Mids::run_text`,
 `stats_text`, `group_text`, numbers in Qt's `%g` via `mid::qt_g`); the window shows them as table
 columns and bar plots and saves or copies the texts. ‹ › move a run column and ▲ ▼ a substance with its

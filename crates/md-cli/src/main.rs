@@ -150,8 +150,14 @@ fn expand(pattern: PathBuf) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
-/// The arguments, or the text `--help` or `--version` asks for.
-fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Result<Args, String>, String> {
+/// What the command line asks for.
+enum Command {
+    Scan(Box<Args>),
+    /// `--help` or `--version`.
+    Show(&'static str),
+}
+
+fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
     let mut args = args.into_iter();
     let mut library = None;
     let mut a = Args {
@@ -208,9 +214,9 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Result<Args, String
         };
         match name.as_str() {
             "--" => only_runs = true,
-            "-h" | "--help" => return Ok(Err(USAGE.into())),
+            "-h" | "--help" => return Ok(Command::Show(USAGE)),
             "-V" | "--version" => {
-                return Ok(Err(concat!("md-cli ", env!("CARGO_PKG_VERSION")).into()));
+                return Ok(Command::Show(concat!("md-cli ", env!("CARGO_PKG_VERSION"))));
             }
             "-l" | "--library" => library = Some(PathBuf::from(value()?)),
             "-s" | "--settings" => a.settings = Some(value()?.into()),
@@ -255,7 +261,7 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Result<Args, String
     if a.excel_de && a.output.is_none() {
         return Err("--excel-de needs -o".into());
     }
-    Ok(Ok(a))
+    Ok(Command::Scan(Box::new(a)))
 }
 
 /// The files the scan reads must not be the ones it writes, whatever their paths look like.
@@ -463,8 +469,8 @@ fn run(a: Args) -> Result<bool, String> {
 
 fn main() -> ExitCode {
     match parse(std::env::args_os().skip(1)) {
-        Ok(Err(text)) => println!("{text}"),
-        Ok(Ok(a)) => match run(a) {
+        Ok(Command::Show(text)) => println!("{text}"),
+        Ok(Command::Scan(a)) => match run(*a) {
             Ok(true) => {}
             Ok(false) => return ExitCode::from(2),
             Err(e) => {
@@ -484,20 +490,25 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
 
-    fn args(s: &str) -> Result<Result<Args, String>, String> {
-        parse(s.split_whitespace().map(OsString::from))
+    fn args(s: &str) -> Result<Args, String> {
+        match parse(s.split_whitespace().map(OsString::from))? {
+            Command::Scan(a) => Ok(*a),
+            Command::Show(text) => Err(text.into()),
+        }
     }
 
     #[test]
     fn parses_options_and_runs() {
-        let a = args("-l lib.msl -j 2 --ions 5 a.cdf b.cdf")
-            .unwrap()
-            .unwrap();
+        let a = args("-l lib.msl -j 2 --ions 5 a.cdf b.cdf").unwrap();
         assert_eq!((a.parallel, a.ions, a.runs.len()), (2, Some(5), 2));
-        assert!(args("--help").unwrap().unwrap_err().starts_with("Usage:"));
-        assert!(args("-V").unwrap().unwrap_err().starts_with("md-cli "));
+        let shown = |s: &str| match parse([OsString::from(s)]) {
+            Ok(Command::Show(text)) => text,
+            _ => panic!("{s} shows nothing"),
+        };
+        assert!(shown("--help").starts_with("Usage:"));
+        assert!(shown("-V").starts_with("md-cli "));
         // After `--` a name starting with a dash is a run.
-        let a = args("-l lib.msl -- -x.cdf").unwrap().unwrap();
+        let a = args("-l lib.msl -- -x.cdf").unwrap();
         assert_eq!(a.runs, [PathBuf::from("-x.cdf")]);
     }
 
@@ -554,11 +565,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("md-cli-cmp-{}", std::process::id()));
         let line = study(&dir);
         let save = format!("{line} --save-cmp {}", dir.display());
-        assert!(run(args(&save).unwrap().unwrap()).unwrap());
+        assert!(run(args(&save).unwrap()).unwrap());
         let from_run = std::fs::read_to_string(dir.join("out.csv")).unwrap();
 
         let line = line.replace("ctrl_1.cdf", "ctrl_1.cmp");
-        assert!(run(args(&format!("{line} --rescan")).unwrap().unwrap()).unwrap());
+        assert!(run(args(&format!("{line} --rescan")).unwrap()).unwrap());
         let from_cmp = std::fs::read_to_string(dir.join("out.csv")).unwrap();
         assert_eq!(from_cmp, from_run.replace("ctrl_1.cdf", "ctrl_1.cmp"));
         std::fs::remove_dir_all(&dir).ok();
@@ -568,7 +579,7 @@ mod tests {
     fn settings_and_ion_integrals_go_next_to_the_csv() {
         let dir = std::env::temp_dir().join(format!("md-cli-files-{}", std::process::id()));
         let line = study(&dir);
-        assert!(run(args(&line).unwrap().unwrap()).unwrap());
+        assert!(run(args(&line).unwrap()).unwrap());
         let settings = std::fs::read_to_string(dir.join("out.settings.csv")).unwrap();
         assert!(settings.contains("\nQUANT_ION_NUMBER,2\n"), "{settings}");
         assert!(settings.contains("\nUNTARGETED,false\n"), "{settings}");
@@ -581,7 +592,7 @@ mod tests {
         assert!(!dir.join("out.ions.csv").exists());
 
         // The ion integrals are written on request: a line per substance and quant ion.
-        assert!(run(args(&format!("--ion-integrals {line}")).unwrap().unwrap()).unwrap());
+        assert!(run(args(&format!("--ion-integrals {line}")).unwrap()).unwrap());
         let ions = std::fs::read_to_string(dir.join("out.ions.csv")).unwrap();
         assert!(
             ions.starts_with("\u{feff}Substance,Quant_ion,ctrl_1.cdf\nearly,"),
@@ -590,7 +601,7 @@ mod tests {
         assert_eq!(ions.lines().count(), 1 + 2 * 2, "{ions}");
         assert!(args("-l lib.msl --ion-integrals a.cdf").is_err());
         // A later export without the flag removes the ions file, which no longer matches.
-        assert!(run(args(&line).unwrap().unwrap()).unwrap());
+        assert!(run(args(&line).unwrap()).unwrap());
         assert!(!dir.join("out.ions.csv").exists());
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -599,7 +610,7 @@ mod tests {
     fn excel_de_rewrites_the_whole_export_and_the_default_stays() {
         let dir = std::env::temp_dir().join(format!("md-cli-de-{}", std::process::id()));
         let line = study(&dir);
-        assert!(run(args(&format!("--excel-de {line}")).unwrap().unwrap()).unwrap());
+        assert!(run(args(&format!("--excel-de {line}")).unwrap()).unwrap());
         let csv = std::fs::read_to_string(dir.join("out.csv")).unwrap();
         assert!(
             csv.starts_with("\u{feff}Substance;RT_s;Quant_ions;ctrl_1.cdf\n"),
@@ -608,7 +619,7 @@ mod tests {
         let groups = std::fs::read_to_string(dir.join("out.groups.csv")).unwrap();
         assert_eq!(groups, "\u{feff}Run;Group\nctrl_1.cdf;ctrl\n");
         assert!(args("-l lib.msl --excel-de a.cdf").is_err());
-        assert!(run(args(&line).unwrap().unwrap()).unwrap());
+        assert!(run(args(&line).unwrap()).unwrap());
         let csv = std::fs::read_to_string(dir.join("out.csv")).unwrap();
         assert!(csv.starts_with("\u{feff}Substance,RT_s,"), "{csv}");
         std::fs::remove_dir_all(&dir).ok();
@@ -618,7 +629,7 @@ mod tests {
     fn writes_the_table_of_a_study() {
         let dir = std::env::temp_dir().join(format!("md-cli-study-{}", std::process::id()));
         let line = study(&dir);
-        assert!(run(args(&line).unwrap().unwrap()).unwrap());
+        assert!(run(args(&line).unwrap()).unwrap());
         let csv = std::fs::read_to_string(dir.join("out.csv")).unwrap();
         let lines: Vec<&str> = csv.lines().collect();
         assert_eq!(lines[0], "\u{feff}Substance,RT_s,Quant_ions,ctrl_1.cdf");
@@ -637,24 +648,24 @@ mod tests {
 
         // With a calibration the library's RI (none here) decides; the run still succeeds.
         let calib = format!("{line} -c {}", dir.join("a.calib").display());
-        assert!(run(args(&calib).unwrap().unwrap()).unwrap());
+        assert!(run(args(&calib).unwrap()).unwrap());
 
         // An unreadable run is reported (exit code 2), the others are kept.
         let bad = format!("{line} {}", dir.join("missing.cdf").display());
-        assert!(!run(args(&bad).unwrap().unwrap()).unwrap());
+        assert!(!run(args(&bad).unwrap()).unwrap());
         assert!(
-            run(args(&line.replace("^(.+)_1", "(")).unwrap().unwrap())
+            run(args(&line.replace("^(.+)_1", "(")).unwrap())
                 .unwrap_err()
                 .contains("--replicates")
         );
         let nowhere = line.replace("out.csv", "no/such/dir/out.csv");
         assert!(
-            run(args(&nowhere).unwrap().unwrap())
+            run(args(&nowhere).unwrap())
                 .unwrap_err()
                 .contains("no/such")
         );
         // Settings, calibration and library are checked.
-        let fails = |line: &str| run(args(line).unwrap().unwrap()).is_err();
+        let fails = |line: &str| run(args(line).unwrap()).is_err();
         std::fs::write(dir.join("a.settings"), b"too short").unwrap();
         assert!(fails(&line));
         std::fs::write(dir.join("a.settings"), GcmsSettings::default().to_bytes()).unwrap();
@@ -676,7 +687,7 @@ mod tests {
             std::fs::write(dir.join(name), "old").unwrap();
         }
         let error = |line: &str| {
-            let e = run(args(line).unwrap().unwrap()).unwrap_err();
+            let e = run(args(line).unwrap()).unwrap_err();
             for name in names {
                 assert_eq!(
                     std::fs::read(dir.join(name)).unwrap(),
@@ -712,7 +723,7 @@ mod tests {
             "CDF_FILE,TIME_POINT\nctrl_1.cdf,5\n",
         )
         .unwrap();
-        let e = run(args(&table).unwrap().unwrap()).unwrap_err();
+        let e = run(args(&table).unwrap()).unwrap_err();
         assert!(
             e.contains("out.groups.csv is one of the files to read"),
             "{e}"
@@ -720,13 +731,13 @@ mod tests {
         std::fs::write(dir.join("ctrl_1.idx"), "index").unwrap();
         let idx = (line.replace("out.csv", "ctrl_1.idx")).replace("ctrl_1.cdf", "ctrl_1.bin");
         assert!(
-            run(args(&idx).unwrap().unwrap())
+            run(args(&idx).unwrap())
                 .unwrap_err()
                 .contains("one of the files to read")
         );
 
         // Nothing is left beside the files, and the same line without a mistake replaces them.
-        assert!(run(args(&line).unwrap().unwrap()).unwrap());
+        assert!(run(args(&line).unwrap()).unwrap());
         let part = |f: std::fs::DirEntry| f.file_name().to_string_lossy().ends_with(".part");
         assert!(!std::fs::read_dir(&dir).unwrap().any(|f| part(f.unwrap())));
         assert!(
@@ -771,14 +782,14 @@ mod tests {
         let with = |opts: &str| format!("{line} --sample-table {} {opts}", table.display());
         // The table wins over --replicates for the runs it names; the columns are chosen by name.
         let cols = "--sample-file-column cdf_file --sample-group-column TIME_POINT";
-        assert!(run(args(&with(cols)).unwrap().unwrap()).unwrap());
+        assert!(run(args(&with(cols)).unwrap()).unwrap());
         let groups = std::fs::read_to_string(dir.join("out.groups.csv")).unwrap();
         assert_eq!(groups, "\u{feff}Run,Group\nctrl_1.cdf,5\n");
         // Without names CDF_FILE and TIME_POINT are used.
-        assert!(run(args(&with("")).unwrap().unwrap()).unwrap());
+        assert!(run(args(&with("")).unwrap()).unwrap());
         let groups = std::fs::read_to_string(dir.join("out.groups.csv")).unwrap();
         assert_eq!(groups, "\u{feff}Run,Group\nctrl_1.cdf,5\n");
-        let err = run(args(&with("--sample-group-column nope")).unwrap().unwrap()).unwrap_err();
+        let err = run(args(&with("--sample-group-column nope")).unwrap()).unwrap_err();
         assert!(err.contains("no column nope"), "{err}");
         assert!(args(&format!("{line} --sample-group-column x")).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
@@ -804,7 +815,7 @@ NUM PEAKS: 12
         .unwrap();
         let table = |extra: &str| {
             let l = format!("{line} {extra}");
-            assert!(run(args(&l).unwrap().unwrap()).unwrap());
+            assert!(run(args(&l).unwrap()).unwrap());
             std::fs::read_to_string(dir.join("out.csv")).unwrap()
         };
         assert_eq!(table("").lines().count(), 2, "header and early");
@@ -826,7 +837,7 @@ NUM PEAKS: 12
         assert!(settings.contains("\nUNKNOWN_SUBSTANCES,1\n"), "{settings}");
         assert!(settings.contains("\nRUNS_SCANNED,1\n"), "{settings}");
 
-        let shift = |extra: &str| run(args(&format!("{line} {extra}")).unwrap().unwrap());
+        let shift = |extra: &str| run(args(&format!("{line} {extra}")).unwrap());
         assert!(
             shift("--shift-reference early")
                 .unwrap_err()

@@ -75,14 +75,39 @@ fn reads_sample_library() {
     assert_eq!(write_mdlib(&reopened), write_mdlib(&lib));
     assert_eq!(reopened, lib);
 
-    // The exported MSL reads back with the same substances and m/z (intensities and RI are rounded).
-    let again = parse_msl(&write_msl_as(&lib, MslType::Profile, 0.5)).unwrap();
-    let spectra = |l: &[LibraryCompound]| -> Vec<(String, Vec<f32>)> {
-        (l.iter()
-            .map(|c| (c.name.clone(), c.spectrum.masses.clone())))
-        .collect()
-    };
-    assert_eq!(spectra(&again), spectra(&lib));
+    msl_reads_back(&lib);
+}
+
+/// The exported MSL reads back with the same substances and m/z, intensities as a share of 1000 of the
+/// base peak, RI and quant ions with four decimals.
+fn msl_reads_back(lib: &[LibraryCompound]) {
+    let again = parse_msl(&write_msl_as(lib, MslType::Profile, 0.5)).unwrap();
+    assert_eq!(again.len(), lib.len());
+    let same = |a: f64, b: f64| (a - b).abs() <= 0.000_051;
+    for (a, b) in again.iter().zip(lib) {
+        let (s, t) = (&a.spectrum, &b.spectrum);
+        assert_eq!((&a.name, &s.masses), (&b.name, &t.masses));
+        let base = f64::from(*t.values.iter().max().unwrap());
+        for (v, w) in s.values.iter().zip(&t.values) {
+            let share = f64::from(*w) / base * 1000.0;
+            // A peak never becomes 0.
+            assert!(
+                (f64::from(*v) - share.max(1.0)).abs() <= 0.5,
+                "{}: {v} {share}",
+                b.name
+            );
+        }
+        assert_eq!(s.values.len(), t.values.len());
+        assert!(same(s.ri, t.ri), "{}: {} {}", b.name, s.ri, t.ri);
+        assert_eq!(a.quant_ions.len(), b.quant_ions.len(), "{}", b.name);
+        let mut ions = a.quant_ions.iter().zip(&b.quant_ions);
+        assert!(
+            ions.all(|(x, y)| same(f64::from(*x), f64::from(*y))),
+            "{}",
+            b.name
+        );
+    }
+    assert!(lib.iter().any(|c| !c.quant_ions.is_empty()));
 }
 
 /// Version 5 files written by the old program itself and what it reads back from them (`old.tsv`),

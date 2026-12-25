@@ -1317,6 +1317,38 @@ NUM PEAKS: 1
         assert_eq!(value(d(1.9)), None);
     }
 
+    /// A table over [`SERIAL_CELLS`] is built in parallel; each of its halves is not.
+    #[test]
+    fn a_large_table_is_its_two_halves() {
+        let (substances, columns) = (300, 200);
+        assert!(substances * columns > SERIAL_CELLS && substances / 2 * columns <= SERIAL_CELLS);
+        let lib: Vec<LibraryCompound> = (0..substances)
+            .map(|c| LibraryCompound::new(&format!("S{c}")))
+            .collect();
+        // Two substances each share a retention time; a third of the hits is missing.
+        let hit = |r: usize, c: usize| {
+            let ions = [(100, (r * c) as f64), (200, 1.0 + c as f64)];
+            (!(r + c).is_multiple_of(3)).then(|| found(c, (c / 2) as f64, &ions))
+        };
+        let rows = |from: usize, to: usize| {
+            let runs: Vec<RunResult> = (0..columns)
+                .map(|r| {
+                    run(
+                        &format!("r{r}.cdf"),
+                        (from..to).filter_map(|c| hit(r, c)).collect(),
+                    )
+                })
+                .collect();
+            tbl(&runs, &lib, &[], &TableSettings::default())
+                .unwrap()
+                .rows
+        };
+        let half = substances / 2;
+        let whole = rows(0, substances);
+        assert_eq!(whole.len(), substances);
+        assert_eq!(whole, [rows(0, half), rows(half, substances)].concat());
+    }
+
     #[test]
     fn untargeted_runs_pool_their_unknown_components() {
         let s = ScanSettings {
