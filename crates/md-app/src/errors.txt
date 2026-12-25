@@ -8,6 +8,7 @@ NetCDF-4 and CDF-5 files are not supported, export the run as NetCDF-3 (classic)
 damaged NetCDF file: {}	Beschädigte NetCDF-Datei: {}
 the file is cut off	Die Datei ist abgeschnitten
 invalid header	Ungültiger Dateikopf
+its variables overlap	Die Variablen der Datei überlappen sich
 cannot read NetCDF file: {}	NetCDF-Datei kann nicht gelesen werden: {}
 cannot write NetCDF file: {}	NetCDF-Datei kann nicht geschrieben werden: {}
 missing ANDI-MS variable `{}`	ANDI-MS-Variable `{}` fehlt

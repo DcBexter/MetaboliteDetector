@@ -205,6 +205,7 @@ mod tests {
             AndiError::Version.to_string(),
             AndiError::Damaged("the file is cut off").to_string(),
             AndiError::Damaged("invalid header").to_string(),
+            AndiError::Damaged("its variables overlap").to_string(),
             AndiError::MissingVariable("mass_values").to_string(),
             AndiError::Inconsistent("one TIC per scan needed".into()).to_string(),
             DiskScanError::Magic(5).to_string(),
