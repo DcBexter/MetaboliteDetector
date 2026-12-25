@@ -3,9 +3,12 @@
 //! parses a long header again for every KiB. Here every count and offset is untrusted: nothing is
 //! allocated before the bytes it stands for are known to be in the file.
 
+use std::cell::Cell;
+
 use crate::andi::AndiError;
 
 const CUT_OFF: AndiError = AndiError::Damaged("the file is cut off");
+const OVERLAP: AndiError = AndiError::Damaged("its variables overlap");
 const BAD_HEADER: AndiError = AndiError::Damaged("invalid header");
 /// List tags of the header; an absent list is tag 0 and count 0.
 const DIMENSIONS: u32 = 10;
@@ -32,6 +35,8 @@ pub(crate) struct File<'a> {
     records: usize,
     /// Distance between two records.
     record_bytes: usize,
+    /// Bytes of the file no variable was read from yet.
+    unread: Cell<usize>,
 }
 
 fn type_size(kind: u32) -> Result<usize, AndiError> {
@@ -193,6 +198,7 @@ impl<'a> File<'a> {
             vars,
             records,
             record_bytes,
+            unread: Cell::new(data.len()),
         })
     }
 
@@ -233,6 +239,10 @@ impl<'a> File<'a> {
             .and_then(|n| n.checked_add(v.bytes))
             .and_then(|n| self.data.get(v.begin..)?.get(..n))
             .ok_or(CUT_OFF)?;
+        // Variables lie side by side in a valid file. If all of them name the same bytes, a small file
+        // would take many times its size in memory.
+        let unread = (self.unread.get().checked_sub(records * v.bytes)).ok_or(OVERLAP)?;
+        self.unread.set(unread);
         if v.bytes == N {
             // One value per record, as in every ANDI-MS file with records.
             let first = |r: &[u8]| std::array::from_fn(|i| r[i]);
@@ -399,6 +409,17 @@ mod tests {
             let e = all(&b, "m");
             assert!(matches!(e, Err(AndiError::Damaged("invalid header"))));
         }
+    }
+
+    #[test]
+    fn variables_on_the_same_bytes_are_refused() {
+        let body = [7; 1000];
+        let vars: [(&str, &[u32], u32, u32); 2] = [("t", &[0], 1, 0), ("m", &[0], 1, 0)];
+        let bytes = cdf(0, &[1000], &vars, &body);
+        let file = File::parse(&bytes).unwrap();
+        assert_eq!(file.values("t", |x, _| x).unwrap(), [7.0; 1000]);
+        let again = file.values("m", |x, _| x).unwrap_err().to_string();
+        assert_eq!(again, "damaged NetCDF file: its variables overlap");
     }
 
     #[test]

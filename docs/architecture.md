@@ -258,9 +258,11 @@ reserves memory for the counts a header claims (a 16-byte file asked for 64 GiB 
 and parses the header again for every KiB of it (a 6 MB attribute took 58 s). It stays for writing.
 
 Files come from users, so reading is a trust boundary: every count and offset is checked against the
-bytes that are there before anything is allocated, with checked arithmetic. A NaN scan time, start or point count is
-refused as well. `AndiError` says what is wrong in words for users: file missing, a folder, not NetCDF, NetCDF-4 or CDF-5,
-damaged (cut off or invalid header), or an ANDI-MS variable missing.
+bytes that are there before anything is allocated, with checked arithmetic. All variables read together may not have
+more bytes than the file, so a small file whose variables share their bytes cannot fill the memory (10 MB took
+3.2 GiB). A NaN scan time, start or point count is refused as well. `AndiError` says what is wrong in words for
+users: file missing, a folder, not NetCDF, NetCDF-4 or CDF-5, damaged (cut off, invalid header or overlapping
+variables), or an ANDI-MS variable missing.
 
 ## Peak detection
 
