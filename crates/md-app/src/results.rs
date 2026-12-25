@@ -22,7 +22,7 @@ use crate::lang::{Msg, msg, t, tf};
 /// (`md_core::results::write_csv`).
 fn title(c: Col) -> &'static str {
     match c {
-        Col::Name => t("Compound name", "Substanzname"),
+        Col::Name => t("Substance name", "Substanzname"),
         Col::Rt => "RT (min)",
         Col::Ri => "RI",
         Col::Area => t("Peak area", "Peakfläche"),

@@ -439,7 +439,7 @@ pub fn hits_list(ui: &mut egui::Ui, run: &Run) {
 fn assignment_note(hits: &[LibraryHit], assigned: Option<usize>) -> Option<&'static str> {
     match assigned {
         None => Some(t(
-            "Not assigned: each compound went to a component that scores as high or higher.",
+            "Not assigned: each substance went to a component that scores as high or higher.",
             "Nicht zugeordnet: Jede Substanz ging an eine Komponente mit gleich hohem oder höherem Score.",
         )),
         Some(a) if hits.first().is_some_and(|h| h.compound != a) => Some(t(

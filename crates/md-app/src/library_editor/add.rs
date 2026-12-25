@@ -97,7 +97,7 @@ impl AddDialog {
                 t("Replace entry", "Eintrag ersetzen"),
             )
             .on_hover_text(t(
-                "Remove the entry and add the found compound.",
+                "Remove the entry and add the found substance.",
                 "Entfernt den Eintrag und fügt die gefundene Substanz hinzu.",
             ));
             crate::style::radio_value(
@@ -338,7 +338,7 @@ impl LibraryEditor {
                     .show(ui, |ui| {
                         egui::Grid::new("rt plan").striped(true).show(ui, |ui| {
                             for h in [
-                                t("Compound", "Substanz"),
+                                t("Substance", "Substanz"),
                                 "RT (min)",
                                 t("Lib RT (min)", "Bibl.-RT (min)"),
                                 "RI",

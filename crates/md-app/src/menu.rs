@@ -314,7 +314,7 @@ impl App {
         if ui
             .button(t("Library editor…", "Bibliothekseditor…"))
             .on_hover_text(t(
-                "Create or change a library: compounds, RI, quantification ions",
+                "Create or change a library: substances, RI, quantification ions",
                 "Eine Bibliothek anlegen oder ändern: Substanzen, RI, Quantifizierungsionen",
             ))
             .clicked()
@@ -426,7 +426,10 @@ impl App {
                     false,
                 ),
                 (
-                    t("Mass isotopomer distributions…", "Isotopomere (MID)…"),
+                    t(
+                        "Mass isotopomer distributions (MID)…",
+                        "Isotopomerverteilungen (MID)…",
+                    ),
                     t(
                         "Labelling experiments: isotopomer distributions of the library's fragments across runs",
                         "Markierungsexperimente: Isotopomerverteilungen der Fragmente der Bibliothek über Läufe",

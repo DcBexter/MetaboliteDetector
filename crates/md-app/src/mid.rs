@@ -128,8 +128,8 @@ impl MidWindow {
         self.poll(ctx);
         let mut open = self.open;
         egui::Window::new(t(
-            "Mass isotopomer distributions",
-            "Massenisotopomerverteilungen",
+            "Mass isotopomer distributions (MID)",
+            "Isotopomerverteilungen (MID)",
         ))
         .id(egui::Id::unique("Mass isotopomer distributions"))
         .tool_window(ctx, 3, [800.0, 600.0])
@@ -567,7 +567,7 @@ fn result_view(ui: &mut egui::Ui, r: &mut Done, note: &mut Msg) {
         ui.colored_label(
             error,
             t(
-                "No compounds found during MID determination. Check library and RI window.",
+                "No substances found during MID determination. Check library and RI window.",
                 "Bei der MID-Bestimmung keine Substanzen gefunden. Bibliothek und RI-Fenster prüfen.",
             ),
         );

@@ -183,12 +183,18 @@ pub mod text {
                 ),
             ),
             Flow::Mid => (
-                t("Mass isotopomer distributions…", "Isotopomere (MID)…"),
+                t(
+                    "Mass isotopomer distributions (MID)…",
+                    "Isotopomerverteilungen (MID)…",
+                ),
                 t(
                     "Isotopomer distributions of the library's fragments in labelling experiments",
                     "Isotopomerverteilungen der Fragmente der Bibliothek in Markierungsexperimenten",
                 ),
-                t("MIDs step by step", "MIDs Schritt für Schritt"),
+                t(
+                    "Mass isotopomer distributions step by step",
+                    "Isotopomerverteilungen Schritt für Schritt",
+                ),
             ),
         }
     }
@@ -372,8 +378,8 @@ impl Flow {
             ),
             Flow::Mid => (
                 t(
-                    "Mass isotopomer distributions",
-                    "Massenisotopomerverteilungen",
+                    "Mass isotopomer distributions (MID)",
+                    "Isotopomerverteilungen (MID)",
                 ),
                 &mut app.mid.open,
             ),
