@@ -1,3 +1,15 @@
+## Neu in 0.4.1
+
+- Kleine Verbesserungen im Hintergrund
+
+## New in 0.4.1
+
+- Small improvements behind the scenes
+
+## Für Entwickler
+
+- rust-bausteine v0.4.13.
+
 ## Neu in 0.4.0
 
 - **Menü „Ansicht“:** Die Häkchen sind deutlich zu erkennen. Was eingeblendet ist, hat ein farbig gefülltes Kästchen.
