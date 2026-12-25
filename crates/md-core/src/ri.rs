@@ -104,7 +104,7 @@ impl RiCalibration {
     /// RT shift correction (§6.5): the calibration shifted so that the reference substance, found
     /// at `found_rt_s`, gets its library RI. The old code subtracts the previous shift once more
     /// (correct only from shift 0); here the result does not depend on the previous shift.
-    pub fn shifted_to(&self, found_rt_s: f64, reference_ri: f64) -> Self {
+    pub(crate) fn shifted_to(&self, found_rt_s: f64, reference_ri: f64) -> Self {
         Self {
             shift_s: found_rt_s - interpolate(&self.points, reference_ri, |(t, ri)| (ri, t)),
             ..self.clone()
@@ -225,7 +225,7 @@ impl StoredCalibration {
     }
 
     /// The calibration with its shift; an error for uncalibrated runs (fewer than two points).
-    pub fn calibration(&self) -> Result<RiCalibration, CalibError> {
+    pub(crate) fn calibration(&self) -> Result<RiCalibration, CalibError> {
         if !self.drt_ms.is_finite() {
             return Err(CalibError::Invalid(
                 "retention time shift is not finite".into(),
@@ -324,21 +324,6 @@ pub fn series_points(peaks: &[(f64, f64)], ris: &[f64]) -> Vec<(f64, f64)> {
     top.iter().zip(ris).map(|(p, ri)| (p.0, *ri)).collect()
 }
 
-/// Calibration points for markers with known time windows `(from s, to s, RI)`: the highest peak in
-/// each window. Windows without a peak give no point.
-pub fn window_points(peaks: &[(f64, f64)], windows: &[(f64, f64, f64)]) -> Vec<(f64, f64)> {
-    windows
-        .iter()
-        .filter_map(|&(from, to, ri)| {
-            peaks
-                .iter()
-                .filter(|p| (from..=to).contains(&p.0))
-                .max_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|p| (p.0, ri))
-        })
-        .collect()
-}
-
 /// Automatic assignment of the calibration mix (old `CalibrationPage::matchCompounds`, §6.7).
 /// `mix_ris[m]` is the library RI of mix substance `m`, `comp_rts_s[c]` the retention time of detected
 /// component `c`, `score(c, m)` the overall library score of substance `m` for component `c` (0 when it
@@ -376,7 +361,7 @@ pub fn match_mix(
 /// Reference search of the RT shift correction (§6.5): among the substances whose RI lies within
 /// `ri_window` of the reference RI, the one with the highest library score for the reference
 /// (at least `cutoff` and above 0; the first wins a tie). `ri_window` is `3 * LS_RI_DIFF` in the old app.
-pub fn pick_reference(
+pub(crate) fn pick_reference(
     ris: &[f64],
     reference_ri: f64,
     ri_window: f64,
@@ -538,17 +523,6 @@ mod tests {
         assert_eq!(
             series_points(&peaks[..1], &[1000.0, 1100.0]),
             [(10.0, 1000.0)]
-        );
-        assert_eq!(
-            window_points(
-                &peaks,
-                &[
-                    (5.0, 35.0, 1000.0),
-                    (60.0, 70.0, 1100.0),
-                    (35.0, 55.0, 1200.0)
-                ]
-            ),
-            [(20.0, 1000.0), (50.0, 1200.0)]
         );
     }
 

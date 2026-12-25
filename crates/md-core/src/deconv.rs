@@ -43,7 +43,7 @@ impl Default for DeconvSettings {
 
 impl DeconvSettings {
     /// The width in scans for a run: the set one, else [`auto_width`].
-    pub fn width_scans(&self, scan_times_s: &[f64]) -> f64 {
+    pub(crate) fn width_scans(&self, scan_times_s: &[f64]) -> f64 {
         self.width.unwrap_or_else(|| auto_width(scan_times_s))
     }
 }

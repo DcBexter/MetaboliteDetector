@@ -267,7 +267,7 @@ const fn key(
 /// The old `QSettings` name `baseline_correction` stays as it is so an old settings file imports it.
 // Rustfmt would put each of the 36 rows on five lines.
 #[rustfmt::skip]
-pub const KEYS: [Key; 36] = [
+pub(crate) const KEYS: [Key; 36] = [
     key(keys::SF_PEAK_THRESHOLD_BEGIN, ("Spectrum filter: peak start", "Spektrumfilter: Peakbeginn"), |s| Field::F64(&mut s.sf_peak_threshold_begin), None, true),
     key(keys::SF_PEAK_THRESHOLD_END, ("Spectrum filter: peak end", "Spektrumfilter: Peakende"), |s| Field::F64(&mut s.sf_peak_threshold_end), None, true),
     key(keys::SF_MAX_BASE_DEV, ("Spectrum filter: baseline deviation", "Spektrumfilter: Basislinienabweichung"), |s| Field::F64(&mut s.sf_max_base_dev), None, true),
@@ -329,7 +329,7 @@ fn put<T: std::str::FromStr>(f: &mut T, v: &str) -> bool {
 
 impl Field<'_> {
     /// Reads the app-format text.
-    pub fn parse(self, v: &str) -> bool {
+    pub(crate) fn parse(self, v: &str) -> bool {
         match self {
             Field::F64(f) => put(f, v),
             Field::Auto(f) if v == "auto" => {
@@ -346,7 +346,7 @@ impl Field<'_> {
     }
 
     /// The app-format text.
-    pub fn text(self) -> String {
+    pub(crate) fn text(self) -> String {
         match self {
             Field::F64(f) => f.to_string(),
             Field::Auto(f) => f.map_or("auto".into(), |x| x.to_string()),

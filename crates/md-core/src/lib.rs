@@ -82,14 +82,6 @@ pub struct Baseline {
 }
 
 impl Chromatogram {
-    /// What a mass missing from `scan` reads in an ion trace: the scan's mean, or 0 once corrected.
-    pub fn missing_value(&self, scan: usize) -> f32 {
-        match self.baseline.corrected {
-            true => 0.0,
-            false => self.baseline.means.get(scan).copied().unwrap_or(0.0),
-        }
-    }
-
     /// Old `setBaselineCorrectionEnabled`: on, every intensity of a scan loses that scan's mean
     /// (`DataProvider::baselineCorrection`); off restores them. The TIC stays the uncorrected one.
     pub fn set_baseline_correction(&mut self, on: bool) {

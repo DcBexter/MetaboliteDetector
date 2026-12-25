@@ -51,7 +51,7 @@ pub fn is_zero_name(s: &str) -> bool {
 /// Rewrites a CSV of this crate for a spreadsheet with German locale, where `,` is the decimal mark and
 /// `;` the separator: numeric cells get a decimal comma, cells with `;` get quoted. The header line
 /// and the first `text_cols` columns (names, which must stay as they are) are not converted.
-pub fn to_excel_de(csv: &str, text_cols: usize) -> String {
+pub(crate) fn to_excel_de(csv: &str, text_cols: usize) -> String {
     let (mut out, mut cell) = (String::with_capacity(csv.len()), String::new());
     let (mut quoted, mut header, mut col) = (false, true, 0);
     let flush = |cell: &mut String, end: &str, header: bool, col: usize, out: &mut String| {
@@ -95,7 +95,7 @@ pub fn to_excel_de(csv: &str, text_cols: usize) -> String {
 /// A text cell of a CSV; numbers do not go through here. RFC 4180 quoting, also for the separators
 /// other programs guess (`;`, tab), and a leading `'` where a spreadsheet would read a formula (`=`,
 /// `+`, `-`, `@`, tab or CR first); `scripts/r/load_results.R` takes that `'` off again.
-pub fn text_cell(s: &str) -> String {
+pub(crate) fn text_cell(s: &str) -> String {
     let guard = match s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
         true => "'",
         false => "",
@@ -107,7 +107,7 @@ pub fn text_cell(s: &str) -> String {
 }
 
 /// A name in a tab-separated text file, which knows no quoting: tabs and line breaks become spaces.
-pub fn one_line(s: &str) -> String {
+pub(crate) fn one_line(s: &str) -> String {
     s.replace(['\t', '\n', '\r'], " ")
 }
 

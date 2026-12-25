@@ -36,7 +36,7 @@ pub struct Pool {
 pub const POOL_GROUP: &str = "$POOL";
 
 /// The table with `mode` applied; the shape stays the same.
-pub fn normalize(t: &Table, mode: &Normalization) -> Table {
+pub(crate) fn normalize(t: &Table, mode: &Normalization) -> Table {
     let mut out = t.clone();
     match mode {
         Normalization::None => {}
@@ -78,7 +78,7 @@ pub fn normalize(t: &Table, mode: &Normalization) -> Table {
 /// For each column, the columns of its `p.nearest` closest pool runs by acquisition time (a pool
 /// run counts itself, at distance 0); a tie goes to the run scanned earlier like the old multimap,
 /// so moving columns does not change the result.
-pub fn pool_mapping(t: &Table, p: &Pool) -> Vec<Vec<usize>> {
+pub(crate) fn pool_mapping(t: &Table, p: &Pool) -> Vec<Vec<usize>> {
     let at = |i: usize| p.times.get(i).copied().unwrap_or(0);
     let scanned = |i: usize| t.sources.get(i).copied().unwrap_or(i);
     let pools: Vec<usize> = (0..t.runs.len())
@@ -140,7 +140,7 @@ fn divide(v: Option<f64>, d: Option<f64>) -> Option<f64> {
 /// Z-score of each substance over the runs where it has a value: `(x - mean) / sd` with the sample
 /// standard deviation (`tools::Filter::zScoreTransformation`, N-1). A substance with fewer than two
 /// values or no spread becomes all `None` (the old program yields NaN/inf).
-pub fn z_score(mut t: Table) -> Table {
+pub(crate) fn z_score(mut t: Table) -> Table {
     for r in &mut t.rows {
         let x: Vec<f64> = r.values.iter().flatten().copied().collect();
         let n = x.len() as f64;

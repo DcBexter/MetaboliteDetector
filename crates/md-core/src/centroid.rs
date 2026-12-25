@@ -241,14 +241,6 @@ pub enum ExportKind {
 impl ExportKind {
     pub const ALL: [ExportKind; 3] = [Self::Profile, Self::Centroid, Self::Nominal];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Profile => "Profile",
-            Self::Centroid => "Centroid",
-            Self::Nominal => "Nominal mass",
-        }
-    }
-
     /// Suffix the old export added to the file name.
     pub fn suffix(self) -> &'static str {
         match self {

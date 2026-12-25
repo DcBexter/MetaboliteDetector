@@ -98,7 +98,7 @@ pub struct Summary {
 }
 
 /// `x` are the group's values of one substance, a missing value as 0.
-pub fn summary(x: &[f64]) -> Summary {
+pub(crate) fn summary(x: &[f64]) -> Summary {
     let kept: Vec<f64> = x
         .iter()
         .copied()
@@ -119,7 +119,7 @@ pub fn summary(x: &[f64]) -> Summary {
 
 /// Two-sided p of Student's t-test with pooled variance (the old "P (blank)"); `None` below three
 /// values in total, where the degrees of freedom vanish.
-pub fn student(x: &[f64], y: &[f64]) -> Option<f64> {
+pub(crate) fn student(x: &[f64], y: &[f64]) -> Option<f64> {
     let (n1, n2) = (x.len() as f64, y.len() as f64);
     let df = n1 + n2 - 2.0;
     if df < 1.0 || x.is_empty() || y.is_empty() {
@@ -254,7 +254,7 @@ fn paired(t: &Table, row: usize, c: &TwoGroups) -> Option<f64> {
 
 /// Welch's t-test, two-sided p (alglib `unequalvariancettest`, `both`): 1 for fewer than two values
 /// or no spread in a sample.
-pub fn welch(x: &[f64], y: &[f64]) -> f64 {
+pub(crate) fn welch(x: &[f64], y: &[f64]) -> f64 {
     if x.len() < 2 || y.len() < 2 {
         return 1.0;
     }

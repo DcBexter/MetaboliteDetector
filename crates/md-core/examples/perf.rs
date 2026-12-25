@@ -198,7 +198,7 @@ fn main() {
         println!(
             "library search, {} components x {} entries, cutoff {cutoff} ({} hits, {} assigned): {:?}",
             comps.len(),
-            prepared.len(),
+            lib.len(),
             id.hits.iter().map(Vec::len).sum::<usize>(),
             id.assigned.iter().flatten().count(),
             t.elapsed()

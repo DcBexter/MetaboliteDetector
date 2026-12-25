@@ -72,7 +72,7 @@ impl TofCalibration {
 
     /// Text of a `.mzcalib` file as `TOFCalibrationWindow::on_act_save_triggered` writes it:
     /// 18 significant digits, then the calibration pairs (TOF bin, m/z).
-    pub fn to_text(&self, pairs: &[(f32, f64)]) -> String {
+    pub(crate) fn to_text(&self, pairs: &[(f32, f64)]) -> String {
         let mut s = format!(
             "Polynomial order:\t{}\n",
             self.coefficients.len() as i64 - 1

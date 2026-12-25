@@ -144,7 +144,7 @@ pub fn read_lbr(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, LibraryE
 
 /// Parses `.lbr` bytes of versions 2 to 5 (the old program writes 5); every length and check value is
 /// validated.
-pub fn parse_lbr(bytes: &[u8]) -> Result<Vec<LibraryCompound>, LibraryError> {
+pub(crate) fn parse_lbr(bytes: &[u8]) -> Result<Vec<LibraryCompound>, LibraryError> {
     let unzipped;
     let data = if bytes.starts_with(&[0x1f, 0x8b]) {
         unzipped = gunzip(bytes)?;
@@ -492,7 +492,7 @@ pub fn import_nist(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, Libra
 /// trimmed and joined with `\n`. Lines before the first field (an SDF mol block) are ignored. Like the
 /// old `SQLLibrary::importNIST`, only peaks with m/z > 69 and intensity > 0 are kept and records without
 /// such a peak are skipped. A file without any kept record is an error (e.g. a chemistry SDF file).
-pub fn parse_nist(text: &str) -> Result<Vec<LibraryCompound>, LibraryError> {
+pub(crate) fn parse_nist(text: &str) -> Result<Vec<LibraryCompound>, LibraryError> {
     let mut out = Vec::new();
     let mut fields: Vec<(&str, String)> = Vec::new();
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -792,39 +792,6 @@ fn copy_to_combined(c: &mut LibraryCompound) {
     c.ion_freq = s.masses.iter().map(|&m| (m, 1)).collect();
 }
 
-/// Writes compounds as AMDIS MSL text that [`parse_msl`] reads back with identical spectra.
-pub fn write_msl(compounds: &[LibraryCompound]) -> String {
-    // A line break inside a value would start a new record on import.
-    let one_line = |s: &str| s.replace(['\r', '\n'], " ");
-    let mut s = String::new();
-    for c in compounds {
-        let sp = &c.spectrum;
-        let _ = writeln!(s, "NAME: {}", one_line(&c.name));
-        let _ = writeln!(s, "RI: {}", sp.ri);
-        let _ = writeln!(s, "RT: {}", sp.rt_ms / 60_000.0);
-        if !c.quant_ions.is_empty() {
-            let ions: Vec<_> = c.quant_ions.iter().map(f32::to_string).collect();
-            let _ = writeln!(s, "QUANTIFICATION: {}", ions.join(" "));
-        }
-        let _ = writeln!(s, "RESOLUTION: {}", sp.bin_width);
-        for (k, v) in &c.features {
-            let _ = writeln!(s, "{}: {}", one_line(k), one_line(v));
-        }
-        let _ = writeln!(s, "NUM PEAKS: {}", sp.masses.len());
-        let pairs: Vec<_> = sp
-            .masses
-            .iter()
-            .zip(&sp.values)
-            .map(|(m, v)| format!("({m} {v})"))
-            .collect();
-        for line in pairs.chunks(5) {
-            let _ = writeln!(s, "{}", line.join(" "));
-        }
-        s.push('\n');
-    }
-    s
-}
-
 /// The three export types of the old "Export Library" dialog (`LibrarySearch::exportMSL`,
 /// docs/reverse-engineering/file-formats.md section 6.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -949,7 +916,7 @@ fn weighted_peak(ms: &[f32], vs: &[i32], threshold: f64) -> Option<(f32, i32, f6
     (sum != 0.0 && weighted != 0.0).then(|| ((weighted / sum) as f32, sum as i32, width))
 }
 
-/// Writes compounds as the old program does for `kind`, byte for byte. Unlike [`write_msl`] this is for
+/// Writes compounds as the old program does for `kind`, byte for byte. This is for
 /// other programs (AMDIS): it rounds RT, RI and quantification ions to four decimals, so reading it
 /// back is not exact, and a `;` inside a feature value starts a new `KEY:` line. `fwhm` is `SF_FWHM`
 /// of the centroiding.
@@ -1682,7 +1649,7 @@ mod tests {
         (174.05 1)\n\nNAME: Empty\nNUM PEAKS: 0\n";
 
     #[test]
-    fn msl_import_and_round_trip() {
+    fn msl_import_reads_every_field() {
         let lib = parse_msl(MSL).unwrap();
         let [g, e] = &lib[..] else { panic!() };
         assert_eq!(g.name, "Glycine 2TMS");
@@ -1694,13 +1661,6 @@ mod tests {
         assert_eq!(g.spectrum.values, [99, 733, 10, 1000, 462, 1]);
         assert_eq!(g.comb_spec[1], (73.0, 733));
         assert!(e.spectrum.masses.is_empty());
-
-        let mut again = parse_msl(&write_msl(&lib)).unwrap();
-        for (a, b) in again.iter_mut().zip(&lib) {
-            assert!((a.spectrum.rt_ms - b.spectrum.rt_ms).abs() < 1e-6);
-            a.spectrum.rt_ms = b.spectrum.rt_ms;
-        }
-        assert_eq!(again, lib);
     }
 
     /// MSP files (MoNA, MS-DIAL) write the retention index as `Retention_index:`, which the old program
@@ -1796,7 +1756,12 @@ RT:-1.0000
     fn msl_export_keeps_one_record_per_compound() {
         let mut c = parse_msl("NAME: x\nNUM PEAKS: 0\n").unwrap().remove(0);
         c.name = "two\nNAME: lines".into();
-        assert_eq!(parse_msl(&write_msl(&[c])).unwrap().len(), 1);
+        assert_eq!(
+            parse_msl(&write_msl_as(&[c], MslType::Profile, 0.5))
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]

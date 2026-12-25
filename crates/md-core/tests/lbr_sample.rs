@@ -4,8 +4,8 @@
 //! Passes without checking anything when the variable is not set.
 
 use md_core::library::{
-    LibraryCompound, LibraryPeak, parse_msl, read_lbr, read_mdlib, save_mdlib, write_mdlib,
-    write_msl,
+    LibraryCompound, LibraryPeak, MslType, parse_msl, read_lbr, read_mdlib, save_mdlib,
+    write_mdlib, write_msl_as,
 };
 
 #[test]
@@ -75,18 +75,14 @@ fn reads_sample_library() {
     assert_eq!(write_mdlib(&reopened), write_mdlib(&lib));
     assert_eq!(reopened, lib);
 
-    let again = parse_msl(&write_msl(&lib)).unwrap();
-    assert_eq!(again.len(), lib.len());
-    for (a, b) in again.iter().zip(&lib) {
-        assert_eq!(
-            (&a.name, &a.spectrum.masses, &a.spectrum.values),
-            (&b.name, &b.spectrum.masses, &b.spectrum.values)
-        );
-        assert_eq!(
-            (a.spectrum.ri, &a.quant_ions, &a.features),
-            (b.spectrum.ri, &b.quant_ions, &b.features)
-        );
-    }
+    // The exported MSL reads back with the same substances and m/z (intensities and RI are rounded).
+    let again = parse_msl(&write_msl_as(&lib, MslType::Profile, 0.5)).unwrap();
+    let spectra = |l: &[LibraryCompound]| -> Vec<(String, Vec<f32>)> {
+        (l.iter()
+            .map(|c| (c.name.clone(), c.spectrum.masses.clone())))
+        .collect()
+    };
+    assert_eq!(spectra(&again), spectra(&lib));
 }
 
 /// Version 5 files written by the old program itself and what it reads back from them (`old.tsv`),
@@ -237,7 +233,6 @@ fn reads_old_version_5_libraries() {
 /// import and export both normalise).
 #[test]
 fn msl_export_matches_the_old_program() {
-    use md_core::library::{MslType, write_msl_as};
     let (Ok(lbr), Ok(prefix)) = (
         std::env::var("MD_LBR_SAMPLE"),
         std::env::var("MD_MSL_GOLDEN"),

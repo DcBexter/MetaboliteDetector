@@ -46,7 +46,7 @@ pub enum Act {
 }
 
 impl Edits {
-    pub fn cols(&self, n: usize) -> Vec<usize> {
+    pub(crate) fn cols(&self, n: usize) -> Vec<usize> {
         self.cols.clone().unwrap_or_else(|| (0..n).collect())
     }
 

@@ -24,7 +24,7 @@ pub enum Mode {
 }
 
 /// A statistic that is undefined (NaN) shows as a dash.
-pub fn number(v: f64, decimals: usize) -> String {
+pub(crate) fn number(v: f64, decimals: usize) -> String {
     if v.is_finite() {
         format!("{v:.decimals$}")
     } else {
@@ -34,7 +34,7 @@ pub fn number(v: f64, decimals: usize) -> String {
 
 /// A mean with 6 significant digits, like the old table (Qt shows a double as `'g'` with 6), so
 /// normalised fractions stay readable; without exponent.
-pub fn significant(v: f64) -> String {
+pub(crate) fn significant(v: f64) -> String {
     if v == 0.0 || !v.is_finite() {
         return number(v, 0);
     }
@@ -56,12 +56,12 @@ pub fn minutes(rt_s: f64) -> String {
 }
 
 /// A p-value with four decimals, a dash where the test is undefined.
-pub fn p_fixed(p: Option<f64>) -> String {
+pub(crate) fn p_fixed(p: Option<f64>) -> String {
     p.map_or("–".into(), |p| format!("{p:.4}"))
 }
 
 /// A p-value of the two-group comparison: tiny ones in scientific notation.
-pub fn p_text(p: Option<f64>) -> String {
+pub(crate) fn p_text(p: Option<f64>) -> String {
     match p {
         None => "–".into(),
         Some(p) if p < 1e-4 => format!("{p:.1e}"),
@@ -129,7 +129,7 @@ pub fn component_area_sn(
 }
 
 /// The sort key of a column where a missing value sorts first.
-pub fn missing_first(v: Option<f64>) -> f64 {
+pub(crate) fn missing_first(v: Option<f64>) -> f64 {
     v.unwrap_or(f64::NEG_INFINITY)
 }
 
@@ -236,7 +236,7 @@ impl BatchViewCache {
 }
 
 /// Headings of the columns after "Quant ions".
-pub fn heads(t: &Table, mode: Mode, groups: &[String], blank: bool) -> Vec<Head> {
+pub(crate) fn heads(t: &Table, mode: Mode, groups: &[String], blank: bool) -> Vec<Head> {
     if mode != Mode::Groups {
         return (t.runs.iter().zip(&t.groups))
             .map(|(r, g)| Head {
@@ -294,7 +294,7 @@ pub fn group_cells(t: &Table, row: usize, groups: &[&str], blank: Option<&str>) 
 }
 
 /// Cells of substance `row` after "Quant ions".
-pub fn cells(
+pub(crate) fn cells(
     t: &Table,
     mode: Mode,
     groups: &[&str],

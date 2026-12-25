@@ -50,14 +50,14 @@ fn named(dir: &Path, name: &str) -> PathBuf {
 }
 
 /// True for the two files of a FastFlight run (any letter case).
-pub fn is_fastflight(path: &Path) -> bool {
+pub(crate) fn is_fastflight(path: &Path) -> bool {
     path.file_name()
         .and_then(std::ffi::OsStr::to_str)
         .is_some_and(|n| n.eq_ignore_ascii_case(FFT) || n.eq_ignore_ascii_case(FFC))
 }
 
 /// The `.mzcalib` file lying next to the run (the first by name); the old import dialog asked for it.
-pub fn find_calibration(path: &Path) -> Result<PathBuf, FastFlightError> {
+pub(crate) fn find_calibration(path: &Path) -> Result<PathBuf, FastFlightError> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
         .map_err(|e| FastFlightError::Io(dir.to_path_buf(), e))?

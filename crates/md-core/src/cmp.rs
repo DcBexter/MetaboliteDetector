@@ -42,7 +42,7 @@ impl LibraryCompound {
 }
 
 /// Whether `path` names a `.cmp` file.
-pub fn is_cmp(path: &Path) -> bool {
+pub(crate) fn is_cmp(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("cmp"))
 }
@@ -89,7 +89,9 @@ pub fn components_from_file(
 
 /// The components of a `.cmp` file without its run (batch input), and scan times that are right at
 /// the apex scans only (`rt_ms / 1000`, every other scan is 0): all the batch passes read of them.
-pub fn standalone_components(path: &Path) -> Result<(SavedComponents, Vec<f64>), LibraryError> {
+pub(crate) fn standalone_components(
+    path: &Path,
+) -> Result<(SavedComponents, Vec<f64>), LibraryError> {
     let compounds = read_cmp(path)?;
     let scans = (compounds.iter().filter_map(|c| c.model.as_ref()))
         .map(|m| m.peak.last_scan as usize + 1)
@@ -264,7 +266,7 @@ pub fn read_cmp(path: impl AsRef<Path>) -> Result<Vec<LibraryCompound>, LibraryE
 
 /// Parses `.cmp` bytes; every length and check value is validated. The library-only fields of the
 /// compounds keep the defaults of [`LibraryCompound::new`].
-pub fn parse_cmp(bytes: &[u8]) -> Result<Vec<LibraryCompound>, LibraryError> {
+pub(crate) fn parse_cmp(bytes: &[u8]) -> Result<Vec<LibraryCompound>, LibraryError> {
     let unzipped;
     let data = if bytes.starts_with(&[0x1f, 0x8b]) {
         unzipped = gunzip(bytes)?;

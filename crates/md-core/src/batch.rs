@@ -16,13 +16,15 @@ mod rescan;
 mod samples;
 mod untargeted;
 
-pub use detail::{cell_ions, hit_list, ion_integrals, ions_path, settings_path};
+pub use detail::{cell_ions, hit_list};
+pub(crate) use detail::{ions_path, settings_path};
 pub(crate) use edit::pick;
 pub use edit::{Act, Edits, edited_runs, hit_index};
 pub use export::{
     ExportEntry, ExportFile, ExportOptions, ExportPart, Saved, export_paths, export_set, save_set,
 };
-pub use group_stats::{GroupStats, group_label, group_names, group_stats_path};
+pub use group_stats::GroupStats;
+pub(crate) use group_stats::{group_label, group_names, group_stats_path};
 use rescan::{PeakList, rescan_runs};
 use samples::fs_key;
 pub use samples::{SampleGroups, SampleTable, path_key, run_key};
@@ -42,7 +44,7 @@ use crate::analysis::{AnalyzeError, PeakPass, RunAnalysis, analyze_run};
 use crate::csv::text_cell;
 use crate::deconv::Component;
 use crate::library::LibraryCompound;
-use crate::peaks::{IonTraces, Peak};
+use crate::peaks::Peak;
 use crate::ri::RiCalibration;
 use crate::search::{PreparedLibrary, map_compounds_to_library, shift_to_reference};
 use crate::settings::AnalysisSettings;
@@ -76,7 +78,7 @@ pub enum CmpTarget {
 }
 
 impl CmpTarget {
-    pub fn path(&self, run: &Path) -> PathBuf {
+    pub(crate) fn path(&self, run: &Path) -> PathBuf {
         let name = run.with_extension("cmp");
         match self {
             Self::BesideRun => name,
@@ -173,13 +175,8 @@ pub struct Scanned {
     pub calibration: Option<RiCalibration>,
 }
 
-/// The ion peaks of a component, largest integral first (§7.2).
-pub fn ion_peaks(k: &Component, peaks: &[Peak], traces: &IonTraces) -> Vec<IonPeak> {
-    ion_peaks_by(k, peaks, |i| traces.masses[peaks[i].row as usize])
-}
-
-/// [`ion_peaks`] with the ion mass of peak `i` given by `mass_of` (peaks read from a `.cmp` have no
-/// trace row).
+/// The ion peaks of a component, largest integral first (§7.2). `mass_of` gives the ion mass of peak `i`
+/// (peaks read from a `.cmp` have no trace row).
 pub fn ion_peaks_by(k: &Component, peaks: &[Peak], mass_of: impl Fn(usize) -> u32) -> Vec<IonPeak> {
     let mut ions: Vec<IonPeak> = k
         .peaks
@@ -341,10 +338,9 @@ fn read_scan_run(path: &Path, s: &ScanSettings) -> Result<Chromatogram, String> 
     Ok(c)
 }
 
-/// [`scan_and_keep`] without the peak lists.
 /// Pass 1: scans every file with at most `parallel` runs in memory at once; each run is analysed in
-/// parallel (rayon) as well. With `keep`, each deconvoluted run comes with its [`PeakList`]. A `.cmp` file stands for a run already analysed: its saved components are searched
-/// as they are. `done` counts finished files. Once `cancel` is set, no further file starts and
+/// parallel (rayon) as well. With `keep`, each deconvoluted run comes with its [`PeakList`]. A `.cmp`
+/// file stands for a run already analysed: its saved components are searched as they are. `done` counts finished files. Once `cancel` is set, no further file starts and
 /// the result is `None`. Unreadable files are listed as errors and do not stop the batch. With
 /// `s.save_cmp` each deconvoluted run is also saved as `.cmp`; a file that cannot be written, or whose
 /// name another run of the batch also maps to, is an error, and the run's result is kept.
@@ -543,7 +539,7 @@ impl Default for QuantSettings {
 /// Old `autoQuantificationIonAssignment` (§7.2) for ion peaks sorted by integral, largest first.
 /// Returns the ions ascending. Keeps the old fallback quirk: without enough ions passing the filters
 /// it restarts at the largest peak without filters, and an ion already picked still counts.
-pub fn quant_ions(ions: &[IonPeak], q: &QuantSettings) -> Vec<u32> {
+pub(crate) fn quant_ions(ions: &[IonPeak], q: &QuantSettings) -> Vec<u32> {
     let mut chosen: Vec<u32> = Vec::new();
     for p in ions {
         if chosen.len() >= q.ion_number {
@@ -638,7 +634,7 @@ pub struct Row {
 const BOM: &str = "\u{feff}";
 
 /// Where the replicate groups of a results CSV go: `results.csv` → `results.groups.csv`.
-pub fn groups_path(csv: &Path) -> PathBuf {
+pub(crate) fn groups_path(csv: &Path) -> PathBuf {
     csv.with_extension("groups.csv")
 }
 
@@ -670,13 +666,13 @@ impl Table {
     }
 
     /// Whether any run belongs to a replicate group.
-    pub fn has_groups(&self) -> bool {
+    pub(crate) fn has_groups(&self) -> bool {
         self.groups.iter().any(|g| !g.is_empty())
     }
 
     /// The replicate group of each run, as `Run,Group` (same encoding as `write_csv`; a run without
     /// group has an empty cell), so a script can join it to the columns of the results CSV.
-    pub fn write_groups_csv(&self, mut w: impl std::io::Write) -> std::io::Result<()> {
+    pub(crate) fn write_groups_csv(&self, mut w: impl std::io::Write) -> std::io::Result<()> {
         w.write_all(BOM.as_bytes())?;
         writeln!(w, "Run,Group")?;
         for (run, group) in self.runs.iter().zip(&self.groups) {

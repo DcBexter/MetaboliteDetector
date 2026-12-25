@@ -23,7 +23,7 @@ pub(super) fn quant_peaks<'a>(
 }
 
 /// The integral of each of `ions` in `f`, in `ions` order; `None` where the ion was not found.
-pub fn ion_integrals(f: &Found, ions: &[u32], min_sn: f32) -> Vec<Option<f64>> {
+pub(crate) fn ion_integrals(f: &Found, ions: &[u32], min_sn: f32) -> Vec<Option<f64>> {
     quant_peaks(f, ions, min_sn)
         .map(|p| p.map(|p| p.integral))
         .collect()
@@ -58,13 +58,13 @@ pub fn hit_list(
 
 /// Where the integrals of all quant ions go next to the results CSV `csv`:
 /// `results.csv` → `results.ions.csv`.
-pub fn ions_path(csv: &Path) -> PathBuf {
+pub(crate) fn ions_path(csv: &Path) -> PathBuf {
     csv.with_extension("ions.csv")
 }
 
 /// Where the settings of an export go next to the results CSV `csv`:
 /// `results.csv` → `results.settings.csv`.
-pub fn settings_path(csv: &Path) -> PathBuf {
+pub(crate) fn settings_path(csv: &Path) -> PathBuf {
     csv.with_extension("settings.csv")
 }
 
@@ -73,7 +73,7 @@ impl Table {
     /// `Substance,Quant_ion,<one column per run>`, same encoding as `write_csv`. `runs` are the
     /// scanned runs of the table's columns, in order; a value is empty where the ion or the whole
     /// cell was not found. The integrals are the raw ones, whatever normalisation the table shows.
-    pub fn write_ions_csv(
+    pub(crate) fn write_ions_csv(
         &self,
         runs: &[&RunResult],
         s: &TableSettings,
@@ -146,7 +146,7 @@ impl TableSettings {
 
     /// The settings the table was made with as `Setting,Value`, so a result file can be read
     /// later; `extra` are settings of the caller (e.g. the normalisation) written after them.
-    pub fn write_csv(
+    pub(crate) fn write_csv(
         &self,
         quant: &QuantSettings,
         extra: &[(&str, String)],

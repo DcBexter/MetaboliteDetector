@@ -9,12 +9,12 @@ use crate::csv::text_cell;
 use crate::stats::{Summary, anova, group_values, student, summary};
 
 /// Where the group statistics of a results CSV go: `results.csv` → `results.groupstats.csv`.
-pub fn group_stats_path(csv: &Path) -> PathBuf {
+pub(crate) fn group_stats_path(csv: &Path) -> PathBuf {
     csv.with_extension("groupstats.csv")
 }
 
 /// The sorted names of the replicate groups of `t` (a run without a group has the empty name).
-pub fn group_names(t: &Table) -> Vec<&str> {
+pub(crate) fn group_names(t: &Table) -> Vec<&str> {
     let mut g: Vec<&str> = t.groups.iter().map(String::as_str).collect();
     g.sort_unstable();
     g.dedup();
@@ -22,7 +22,7 @@ pub fn group_names(t: &Table) -> Vec<&str> {
 }
 
 /// The name of a group in a heading: a run without a group belongs to the whole batch.
-pub fn group_label(g: &str) -> &str {
+pub(crate) fn group_label(g: &str) -> &str {
     if g.is_empty() { "all runs" } else { g }
 }
 
@@ -40,7 +40,12 @@ pub struct GroupStats {
 
 impl Table {
     /// The statistics of substance `row` in `groups`; `blank` names the group to test against.
-    pub fn group_stats(&self, row: usize, groups: &[&str], blank: Option<&str>) -> GroupStats {
+    pub(crate) fn group_stats(
+        &self,
+        row: usize,
+        groups: &[&str],
+        blank: Option<&str>,
+    ) -> GroupStats {
         let values = |g: &str| group_values(self, row, &[g.to_string()], true);
         let all: Vec<Vec<f64>> = groups.iter().map(|g| values(g)).collect();
         let blanks = blank.map(values);
@@ -61,7 +66,11 @@ impl Table {
     /// `Substance,RT_s,Quant_ions`, then `Mean_<g>`, `Rel_Std_Err_<g>`, `Hits_<g>` and with a blank
     /// group `P_blank_<g>` for every group, last `P_ANOVA`. Values are not rounded; a value that is
     /// not defined is an empty cell (R reads `NA`). A run without a group is the group `all runs`.
-    pub fn write_group_stats_csv(&self, blank: Option<&str>, mut w: impl Write) -> io::Result<()> {
+    pub(crate) fn write_group_stats_csv(
+        &self,
+        blank: Option<&str>,
+        mut w: impl Write,
+    ) -> io::Result<()> {
         let groups = group_names(self);
         let blank = blank.filter(|b| groups.contains(b));
         let mut head = ["Substance", "RT_s", "Quant_ions"]

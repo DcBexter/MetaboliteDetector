@@ -181,7 +181,7 @@ fn ri_of_markers_matches_target_search() {
         let c = md_core::andi::read(path).unwrap();
         let peaks =
             md_core::ri::marker_peaks(&c, 87.0, DENSITY, THRESHOLD, &Default::default()).unwrap();
-        let points = md_core::ri::window_points(&peaks, &windows);
+        let points = window_points(&peaks, &windows);
         assert_eq!(points.len(), windows.len(), "{}: {peaks:?}", name(path));
         let cal = md_core::ri::RiCalibration::new(points.iter().copied()).unwrap();
         let reference = table(&dir.join(format!(
@@ -216,7 +216,7 @@ fn ri_of_markers_matches_target_search() {
 /// on the same runs made 4 s late must put the reference Glycine 3TMS back on its library RI.
 #[test]
 fn amino_acids_get_ri_score_with_lib_aa() {
-    use md_core::ri::{RiCalibration, marker_peaks, window_points};
+    use md_core::ri::{RiCalibration, marker_peaks};
     use md_core::search::{
         PreparedLibrary, SearchSettings, map_compounds_to_library, shift_to_reference,
     };
@@ -321,7 +321,7 @@ fn amino_acids_get_ri_score_with_lib_aa() {
 /// substance of the same name.
 #[test]
 fn mona_msp_finds_the_targets_with_ri() {
-    use md_core::ri::{RiCalibration, marker_peaks, window_points};
+    use md_core::ri::{RiCalibration, marker_peaks};
     use md_core::search::{PreparedLibrary, SearchSettings, map_compounds_to_library};
     let Ok(msp) = std::env::var("MD_MONA_MSP") else {
         eprintln!("skipped: MD_MONA_MSP not set");
@@ -441,7 +441,7 @@ fn mona_msp_finds_the_targets_with_ri() {
 /// sigma is on the library's FAME scale (2 s), not the alkane 20.
 #[test]
 fn targetsearch_library_finds_its_targets() {
-    use md_core::ri::{RiCalibration, marker_peaks, window_points};
+    use md_core::ri::{RiCalibration, marker_peaks};
     use md_core::search::{PreparedLibrary, SearchSettings, map_compounds_to_library};
     let runs = runs();
     let Some(dir) = runs.first().and_then(|p| p.parent()) else {
@@ -729,4 +729,19 @@ fn example_components_save_and_load_again() {
             assert_eq!(before, after, "{} at scan {}", name(&path), a.apex_scan);
         }
     }
+}
+
+/// Calibration points for markers with known time windows `(from s, to s, RI)`: the highest peak in
+/// each window. Windows without a peak give no point.
+fn window_points(peaks: &[(f64, f64)], windows: &[(f64, f64, f64)]) -> Vec<(f64, f64)> {
+    windows
+        .iter()
+        .filter_map(|&(from, to, ri)| {
+            peaks
+                .iter()
+                .filter(|p| (from..=to).contains(&p.0))
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|p| (p.0, ri))
+        })
+        .collect()
 }

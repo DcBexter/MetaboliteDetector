@@ -107,7 +107,7 @@ fn parse(idx: &[u8], bin: &[u8]) -> Result<Chromatogram, DiskScanError> {
 
 /// The RI calibration stored in a run's `.idx` (the old RI wizard writes it there); `path` may name
 /// the `.bin`, the `.idx` or the bare stem.
-pub fn read_calibration(path: impl AsRef<Path>) -> Result<StoredCalibration, DiskScanError> {
+pub(crate) fn read_calibration(path: impl AsRef<Path>) -> Result<StoredCalibration, DiskScanError> {
     let p = path.as_ref().with_extension("idx");
     let idx = std::fs::read(&p).map_err(|e| DiskScanError::Io(p, e))?;
     Ok(read_index(&idx)?.0)
