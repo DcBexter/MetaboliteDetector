@@ -125,6 +125,41 @@ pub fn dock(panel: egui::Panel, ui: &egui::Ui, default: f32) -> egui::Panel {
         .max_size(w * 0.4)
 }
 
+/// egui_plot draws the title of the y axis 4 px left of the plot, where the edge of a panel cuts it.
+pub fn beside_title<R>(ui: &mut egui::Ui, plot: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let margin = egui::Margin {
+        left: 4,
+        ..Default::default()
+    };
+    (egui::Frame::NONE.inner_margin(margin))
+        .show(ui, plot)
+        .inner
+}
+
+/// Room the x axis takes below a plot: its numbers and its title.
+pub const X_AXIS_PX: f32 = 38.0;
+
+/// The first of `titles` that fits along a y axis `room` long; if none does, the last one cut short.
+/// egui_plot draws a longer title over the controls above the plot.
+pub fn fitting_title(ui: &egui::Ui, room: f32, titles: &[String]) -> String {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let fits = |s: &str| {
+        let galley = (ui.painter()).layout_no_wrap(s.to_owned(), font.clone(), egui::Color32::GRAY);
+        galley.size().x <= room
+    };
+    if let Some(t) = titles.iter().find(|t| fits(t)) {
+        return t.clone();
+    }
+    let mut cut = titles.last().cloned().unwrap_or_default();
+    while cut.pop().is_some() {
+        let shown = format!("{}…", cut.trim_end());
+        if fits(&shown) {
+            return shown;
+        }
+    }
+    cut
+}
+
 /// Where a tool window opens the first time; egui keeps where the user moves it later.
 pub trait ToolWindow {
     /// Opens window `n` over the plots, right of the run list (a side panel, so at most 30 % of the
@@ -445,6 +480,21 @@ mod tests {
                 .flatten()
                 .collect()
         })
+    }
+
+    #[test]
+    fn an_axis_title_fits_its_plot() {
+        let ctx = egui::Context::default();
+        style::apply(&ctx);
+        let titles = ["Intensity — 7235eg04".to_owned(), "Intensity".to_owned()];
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            assert_eq!(layout::fitting_title(ui, 400.0, &titles), titles[0]);
+            assert_eq!(layout::fitting_title(ui, 80.0, &titles), titles[1]);
+            let cut = layout::fitting_title(ui, 40.0, &titles);
+            assert!(cut.starts_with("Int") && cut.ends_with('…'), "{cut}");
+            assert_eq!(layout::fitting_title(ui, 0.0, &titles), "");
+        });
+        out.textures_delta.clear();
     }
 
     #[test]

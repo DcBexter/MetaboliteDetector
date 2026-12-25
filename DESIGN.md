@@ -214,8 +214,12 @@ Small, quiet corners: 4 px on static widgets, 6 px on controls, windows and menu
 
 ### Plots (signature component)
 - egui_plot with axis titles in sentence case ("Retention time (min)", "m/z").
-- Lines decimated to ~2 points per pixel; one colour per run; a vertical line marks the scan cursor.
-- Hit labels on the TIC in score colours.
+- Lines decimated to ~2 points per pixel, flat stretches to their ends (`md_core::thin`, 0.2 px at most);
+  one colour per run; a vertical line marks the scan cursor.
+- Hit labels on the TIC in score colours. A label that would cover a better one (names) or a higher one
+  (m/z in the spectrum) is left out.
+- The title of the y axis fits its plot: a low plot drops the run name or shortens it
+  (`fitting_title`), and `layout::beside_title` keeps it off the panel edge.
 
 ## Do's and Don'ts
 

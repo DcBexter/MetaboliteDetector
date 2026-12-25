@@ -336,21 +336,21 @@ pub struct HitLabel {
 }
 
 /// The labels of the assigned library hits at the component apexes, the ones `show` accepts
-/// (by score). `minutes` and `tic` are per scan.
+/// (by minute and score). `minutes` and `tic` are per scan.
 pub fn hit_labels(
     components: &[Component],
     assigned: &[Option<LibraryHit>],
     lib: &[LibraryCompound],
     minutes: &[f64],
     tic: &[f64],
-    show: impl Fn(f64) -> bool,
+    show: impl Fn(f64, f64) -> bool,
 ) -> Vec<HitLabel> {
     components
         .iter()
         .zip(assigned)
         .filter_map(|(k, hit)| {
-            let h = hit.as_ref().filter(|h| show(h.overall))?;
             let s = k.apex_scan as usize;
+            let h = hit.as_ref().filter(|h| show(minutes[s], h.overall))?;
             Some(HitLabel {
                 at: [minutes[s], tic[s]],
                 name: lib[h.compound].name.clone(),
@@ -438,7 +438,7 @@ mod tests {
         let assigned = [Some(hit(0, 0.95)), Some(hit(1, 0.5))];
         let minutes = [0.0, 1.0, 2.0];
         let tic = [10.0, 20.0, 30.0];
-        let shown = hit_labels(&comps, &assigned, &lib, &minutes, &tic, |s| s > 0.7);
+        let shown = hit_labels(&comps, &assigned, &lib, &minutes, &tic, |_, s| s > 0.7);
         assert_eq!(
             shown,
             [HitLabel {
@@ -447,7 +447,7 @@ mod tests {
                 score: 0.95,
             }]
         );
-        let all = hit_labels(&comps, &assigned, &lib, &minutes, &tic, |_| true);
+        let all = hit_labels(&comps, &assigned, &lib, &minutes, &tic, |_, _| true);
         assert_eq!(all.len(), 2);
         assert_eq!(all[1].at, [2.0, 30.0]);
     }

@@ -386,8 +386,13 @@ impl App {
 }
 
 /// Names of the assigned library compounds at the component apexes on the TIC, coloured by score for
-/// a `dark` or light plot.
-pub fn labels(run: &Run, show: impl Fn(f64) -> bool, dark: bool) -> Vec<Label> {
+/// a `dark` or light plot; only apexes from minute `from` to `to` with a score that `show` accepts.
+pub fn labels(
+    run: &Run,
+    (from, to): (f64, f64),
+    show: impl Fn(f64) -> bool,
+    dark: bool,
+) -> Vec<Label> {
     let Some(((lib, ..), id, _)) = &run.ident else {
         return Vec::new();
     };
@@ -397,7 +402,7 @@ pub fn labels(run: &Run, show: impl Fn(f64) -> bool, dark: bool) -> Vec<Label> {
         &lib.compounds,
         &run.minutes,
         &run.tic,
-        show,
+        |minute, score| (from..=to).contains(&minute) && show(score),
     )
     .into_iter()
     .map(|l| (l.at, l.name, score_color(l.score, dark), l.score))

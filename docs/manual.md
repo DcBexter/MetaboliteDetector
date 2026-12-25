@@ -68,7 +68,7 @@ raw data (`MsData.FFT`). Pick several files to overlay them; each is analysed in
   Scroll and drag move the view, Ctrl + scroll zooms, double-click resets; another active run starts unzoomed.
 - **Spectrum** (below): the selected component, deconvoluted, or the scan typed in under **Scan** or
   **RT**. **Normalise spectrum** switches between raw, base peak, unit and relative scale; with a library
-  hit, **Split** and **Difference** compare both spectra. Click an ion to show its SIC.
+  hit, **Split** and **Difference** compare both spectra and **Both as CSV** copies or saves them. Click an ion to show its SIC.
 - **Detected peaks** (beside the spectrum): each ion of the selected component over its scans; **Model**
   adds the modelled peak profiles. Click a curve to show that ion's SIC.
 - **Component info** (right): the component next to its library entry (RT, RI, ions, S/N, sharpness,
