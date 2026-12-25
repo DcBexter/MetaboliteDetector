@@ -10,11 +10,23 @@ colors:
   selection-dark: "#005c80"
   selection-light: "#90d1ff"
   warn-dark: "#ff8f00"
-  warn-light: "#ff6400"
-  error: "#ff0000"
-  score-high: "#009600"
-  score-mid: "#dc8c00"
-  score-low: "#d22828"
+  warn-light: "#aa5000"
+  error-dark: "#ff6060"
+  error-light: "#c80000"
+  link-dark: "#5aaaff"
+  link-light: "#0062b9"
+  text-dark: "#b4b4b4"
+  text-light: "#505050"
+  weak-text-dark: "#9b9b9b"
+  weak-text-light: "#646464"
+  control-dark: "#696969"
+  control-light: "#8c8c8c"
+  score-high-dark: "#32b432"
+  score-mid-dark: "#dc8c00"
+  score-low-dark: "#ff6969"
+  score-high-light: "#007300"
+  score-mid-light: "#985200"
+  score-low-light: "#be1e1e"
 typography:
   body:
     fontFamily: "Ubuntu Light, Hack (fallback for symbols)"
@@ -30,7 +42,7 @@ typography:
     fontWeight: 300
   small:
     fontFamily: "Ubuntu Light"
-    fontSize: "9px"
+    fontSize: "13px"
     fontWeight: 300
   mono:
     fontFamily: "Hack"
@@ -74,7 +86,7 @@ data (one hue per run, score colours from 3.3) and for state (selection, warning
 
 The visual base is stock egui (0.38) on purpose: native-feeling, fast, and themed by the OS (dark and
 light are both first-class, every change is checked in both). The app adds only what egui lacks:
-a symbol font fallback (`crates/md-app/src/style.rs`) and shared layout rules. New screens extend this
+a symbol font fallback, readable text and control colours (`crates/md-app/src/style.rs`) and shared layout rules. New screens extend this
 system; they do not introduce their own colours, fonts or corner radii.
 
 **Key Characteristics:**
@@ -98,18 +110,30 @@ Neutral greys from egui's visuals for all chrome; saturated colour only where it
 ### Data
 - **Run hues**: run *i* gets `Hsva(i × 0.618034, 0.85, 0.5)` — the golden-ratio hue walk egui_plot uses —
   identical in the run list swatch, the TIC, the SIC and any export (`color()` in `main.rs`).
-- **Score High / Mid / Low** (`{colors.score-high}`, `{colors.score-mid}`, `{colors.score-low}`):
-  library hit scores above 0.9, above 0.7, the rest, as in 3.3. Always printed next to the number.
+  On the white plot well some light hues stay below 3:1; darkening them would bring neighbouring runs
+  closer together, so the hues win.
+- **Score High / Mid / Low** (dark `{colors.score-high-dark}`, `{colors.score-mid-dark}`,
+  `{colors.score-low-dark}`; light `{colors.score-high-light}`, `{colors.score-mid-light}`,
+  `{colors.score-low-light}`): library hit scores above 0.9, above 0.7, the rest: green, orange and red as
+  in 3.3, in a shade per theme that reads as text (`style::score_color`). Always printed next to the number.
 
 ### Neutral
 - **Panel** (dark `{colors.panel-dark}`, light `{colors.panel-light}`): panels and windows.
 - **Plot Well** (dark `{colors.plot-well-dark}`, light `{colors.plot-well-light}`): plot backgrounds and
   text fields (egui `extreme_bg_color`), one step darker/lighter than the panel.
 - **Stroke** (`{colors.stroke-dark}`): separators, window borders.
+- **Text** (dark `{colors.text-dark}`, light `{colors.text-light}`) and **weak text**
+  (dark `{colors.weak-text-dark}`, light `{colors.weak-text-light}`) for hints and placeholders.
+- **Control** (dark `{colors.control-dark}`, light `{colors.control-light}`): check boxes, radio buttons,
+  slider rails, scroll bar handles.
 
 ### Named Rules
 **The Data Owns Colour Rule.** Chrome is grey. A hue on screen is a run, a score or a state — never
 decoration.
+
+**The Readable Rule.** Text has 4.5:1 or more on every surface it stands on, a control 3:1, in both themes.
+The colours that egui's defaults miss this with are set once in `style::apply`; `colours_are_readable` in
+`style.rs` calculates all of them.
 
 **The Two Signals Rule.** Warnings use `warn_fg_color`, errors `error_fg_color` from the active visuals,
 inline next to the thing that caused them. No other alert colours.
@@ -127,7 +151,7 @@ from grouping, not from size jumps.
 - **Body / Button** (13px): everything else, including table cells and plot axes.
 - **Strong**: section titles inside windows ("Peak detection and deconvolution"), table headers,
   the assigned hit.
-- **Small** (9px): not used; too small for lab monitors.
+- **Small** (13px, egui's 9 px are too small for lab monitors): names and peak labels in plots.
 
 ### Named Rules
 **The No Tofu Rule.** Every non-ASCII symbol in a UI string must have a glyph in the bundled fonts;
@@ -152,8 +176,11 @@ from grouping, not from size jumps.
 - Default window size 1200 × 800; nothing may overlap, be cut off at the side or reach past the
   screen where nothing scrolls it back, down to 800 × 600 and at 520 px width (overlap test, #89). Rows of controls use `horizontal_wrapped`;
   the left and right areas start at most 30 % of the width wide (`layout::dock`, tool windows open
-  right of that) and scroll; wide tables scroll sideways. The spectrum's controls scroll in at most
-  40 % of its height, so the plot stays in view at 800 × 600.
+  right of that) and scroll; wide tables scroll sideways. The spectrum's controls get what a 150 px plot
+  leaves, at least 40 % of the height, and scroll by whole rows below that, so the plot stays in view at
+  800 × 600.
+- A scroll area in a window is as wide as the window (`auto_shrink([false, true])`), so its bar is at the
+  window's edge.
 
 ## Elevation & Depth
 
@@ -178,6 +205,11 @@ Small, quiet corners: 4 px on static widgets, 6 px on controls, windows and menu
   Selection Blue. The score triangles (▲ ≤ 0.7, > 0.7, > 0.9) are the exception: on shows the colour of the
   names they switch, off greys the text, because Selection Blue behind orange or green text reads badly.
 
+### Keyboard
+- Tab goes through the window from the menu down; the focused control has an outline (white or black).
+- ←/→ step through scans and ↑/↓ through components while no control has the focus. With a focus they
+  move it (egui), and Escape gives it up (`layout::arrows_taken`).
+
 ### Inputs
 - DragValues for numbers (with sensible ranges), single-line text edits with hint text showing an
   example (`e.g. 174 248`).
@@ -190,8 +222,12 @@ Small, quiet corners: 4 px on static widgets, 6 px on controls, windows and menu
 
 ### Plots (signature component)
 - egui_plot with axis titles in sentence case ("Retention time (min)", "m/z").
-- Lines decimated to ~2 points per pixel; one colour per run; a vertical line marks the scan cursor.
-- Hit labels on the TIC in score colours.
+- Lines decimated to ~2 points per pixel, flat stretches to their ends (`md_core::thin`, 0.2 px at most);
+  one colour per run; a vertical line marks the scan cursor.
+- Hit labels on the TIC in score colours. A label that would cover a better one (names) or a higher one
+  (m/z in the spectrum) is left out.
+- The title of the y axis fits its plot: a low plot drops the run name or shortens it
+  (`fitting_title`), and `layout::beside_title` keeps it off the panel edge.
 
 ## Do's and Don'ts
 

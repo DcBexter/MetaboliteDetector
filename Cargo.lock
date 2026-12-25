@@ -2178,6 +2178,7 @@ version = "0.0.0"
 dependencies = [
  "base64",
  "eframe",
+ "egui",
  "egui_extras",
  "egui_kittest",
  "egui_plot",

@@ -314,7 +314,7 @@ impl LibraryEditor {
                     egui::ScrollArea::vertical().show(ui, |ui| ed.details(ui, i));
                 }
                 None => {
-                    ui.label(t("Select a compound.", "Eine Substanz auswählen."));
+                    ui.label(t("Select a substance.", "Eine Substanz auswählen."));
                 }
             },
         );
@@ -323,10 +323,10 @@ impl LibraryEditor {
 
     fn list(&mut self, ui: &mut egui::Ui, source: Option<&Source>) {
         ui.horizontal_wrapped(|ui| {
-            if ui.button(t("New compound", "Neue Substanz")).clicked() {
+            if ui.button(t("New substance", "Neue Substanz")).clicked() {
                 self.compounds
                     // Data in the library file, so English like the file formats.
-                    .push(LibraryCompound::new("New compound"));
+                    .push(LibraryCompound::new("New substance"));
                 self.dirty = true;
                 self.select(Some(self.compounds.len() - 1));
             }
@@ -374,7 +374,7 @@ impl LibraryEditor {
             .filter(|&i| self.compounds[i].name.to_lowercase().contains(&filter))
             .collect();
         let (s, n) = (shown.len(), self.compounds.len());
-        ui.label(tf!("{s} of {n} compounds", "{s} von {n} Substanzen"));
+        ui.label(tf!("{s} of {n} substances", "{s} von {n} Substanzen"));
         let row = ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y;
         egui::ScrollArea::vertical().show_rows(ui, row, shown.len(), |ui, rows| {
             for &i in &shown[rows] {

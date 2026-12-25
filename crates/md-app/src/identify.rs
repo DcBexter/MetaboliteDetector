@@ -17,6 +17,7 @@ use md_core::search::{
 
 use crate::lang::{t, tf};
 use crate::settings::Pick;
+use crate::style::score_color;
 use crate::{App, Job, Run};
 
 pub struct Library {
@@ -42,15 +43,6 @@ pub type Identified = (Key, Identification, Option<RiCalibration>);
 
 /// A text on the TIC: position, name, colour, library score.
 pub type Label = ([f64; 2], String, egui::Color32, f64);
-
-/// Old label colours: above 0.9, above 0.7, the rest.
-pub fn score_color(score: f64) -> egui::Color32 {
-    match score {
-        s if s > 0.9 => egui::Color32::from_rgb(0, 150, 0),
-        s if s > 0.7 => egui::Color32::from_rgb(220, 140, 0),
-        _ => egui::Color32::from_rgb(210, 40, 40),
-    }
-}
 
 /// Libraries are recognised by extension; everything else opens as a run.
 pub fn is_library(path: &Path) -> bool {
@@ -393,8 +385,14 @@ impl App {
     }
 }
 
-/// Names of the assigned library compounds at the component apexes on the TIC, coloured by score.
-pub fn labels(run: &Run, show: impl Fn(f64) -> bool) -> Vec<Label> {
+/// Names of the assigned library compounds at the component apexes on the TIC, coloured by score for
+/// a `dark` or light plot; only apexes from minute `from` to `to` with a score that `show` accepts.
+pub fn labels(
+    run: &Run,
+    (from, to): (f64, f64),
+    show: impl Fn(f64) -> bool,
+    dark: bool,
+) -> Vec<Label> {
     let Some(((lib, ..), id, _)) = &run.ident else {
         return Vec::new();
     };
@@ -404,10 +402,10 @@ pub fn labels(run: &Run, show: impl Fn(f64) -> bool) -> Vec<Label> {
         &lib.compounds,
         &run.minutes,
         &run.tic,
-        show,
+        |minute, score| (from..=to).contains(&minute) && show(score),
     )
     .into_iter()
-    .map(|l| (l.at, l.name, score_color(l.score), l.score))
+    .map(|l| (l.at, l.name, score_color(l.score, dark), l.score))
     .collect()
 }
 
@@ -441,7 +439,7 @@ pub fn hits_list(ui: &mut egui::Ui, run: &Run) {
 fn assignment_note(hits: &[LibraryHit], assigned: Option<usize>) -> Option<&'static str> {
     match assigned {
         None => Some(t(
-            "Not assigned: each compound went to a component that scores as high or higher.",
+            "Not assigned: each substance went to a component that scores as high or higher.",
             "Nicht zugeordnet: Jede Substanz ging an eine Komponente mit gleich hohem oder höherem Score.",
         )),
         Some(a) if hits.first().is_some_and(|h| h.compound != a) => Some(t(
@@ -458,8 +456,9 @@ fn hit_rows(ui: &mut egui::Ui, hits: &[LibraryHit], lib: &Library, assigned: Opt
         ui.strong(head);
     }
     ui.end_row();
+    let dark = ui.visuals().dark_mode;
     for h in hits.iter().take(15) {
-        ui.colored_label(score_color(h.overall), format!("{:.3}", h.overall));
+        ui.colored_label(score_color(h.overall, dark), format!("{:.3}", h.overall));
         ui.label(format!("{:.3}", h.spec_sim));
         // Without calibration (or library RI) the overall score is the spectrum score alone.
         ui.label(h.ri_sim.map_or("–".into(), |r| format!("{r:.3}")));

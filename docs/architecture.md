@@ -126,7 +126,9 @@ Large studies (hundreds of runs, tens of millions of points each) are the normal
    results and shows progress. Long jobs must be cancellable: every background job is a `jobs::Job`
    with the `Cancel` and `Progress` of `md_core::job`, which the command line uses too. Each operation has one function that takes the `Cancel` (callers without a job pass `&Cancel::default()`). Cancel is cooperative: a job checks between steps, and the long md-core steps take the `Cancel` themselves: `fastflight::bin_spectrum` (per scan), `andi::write_with_tic` (per variable), `Chromatogram::sic` / `ri::marker_peaks` (per scan) and `map_compounds_to_library` (per component); a plain file read still runs to its end. Opening runs can be cancelled from the status bar. Each job has a test that a set `Cancel` gives no result (for `write_with_tic`, `bin_spectrum`, `marker_peaks`, `sic` and `map_compounds_to_library` it is set inside the loop with `Cancel::after(n)`, md-core tests only); closing a job's window or dropping the `Job` discards its result. A cancel-checked parallel loop writes into a preallocated `Vec` instead of collecting `Option`s (the latter cost about 1.4 ms per SIC call).
 3. **Draw proportional to pixels, not data.** Line plots go through `md_core::decimate`
-   (min/max per pixel bucket of the visible range), so peaks stay visible at any zoom.
+   (min/max per pixel bucket of the visible range), so peaks stay visible at any zoom, and the chromatograms
+   through `md_core::thin`, which leaves out the inner points of flat stretches (at most 0.2 px off). Component
+   marks and names outside the view are skipped.
    The first derivative of a trace is cached per run (`Run::d_tic`, `Run::d_sic`), not computed per frame; both are freed when the derivative view is switched off.
 4. **Parallel by default.** Per-scan, per-ion and per-file work uses rayon.
 5. **Index once, query many.** m/z is sorted within each scan (binary search for SICs). Peak detection
@@ -876,7 +878,7 @@ one mass axis, normalised with `spectrum::normalize` ([algorithms.md](reverse-en
 §7g). `crates/md-app/src/detail.rs` draws the right panel of the selected component and the mode picker
 above the spectrum plot: found only, split (library mirrored below) and difference (found minus library).
 A click on an ion in the peak list or on the spectrum sets the SIC to that mass. The compared library hit is
-the assigned one, else the best. "Copy both" and "Save both as CSV…" export both spectra and their difference.
+the assigned one, else the best. "Both as CSV" copies or saves both spectra and their difference.
 `Run` keeps the `Peak` list of the analysis so the panel can read S/N, quality and sharpness.
 
 ## Biomarker statistics and PCA

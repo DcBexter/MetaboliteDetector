@@ -90,16 +90,18 @@ impl AddDialog {
                 "The library has an entry with this name:",
                 "Die Bibliothek hat einen Eintrag mit diesem Namen:",
             ));
-            ui.radio_value(
+            crate::style::radio_value(
+                ui,
                 &mut self.choice,
                 Choice::Replace,
                 t("Replace entry", "Eintrag ersetzen"),
             )
             .on_hover_text(t(
-                "Remove the entry and add the found compound.",
+                "Remove the entry and add the found substance.",
                 "Entfernt den Eintrag und fügt die gefundene Substanz hinzu.",
             ));
-            ui.radio_value(
+            crate::style::radio_value(
+                ui,
                 &mut self.choice,
                 Choice::KeepFeatures,
                 t("Replace RT/Spec", "RT/Spektrum ersetzen"),
@@ -108,7 +110,8 @@ impl AddDialog {
                 "Replace spectrum, retention time and retention index but keep quantification ions and comments.",
                 "Ersetzt Spektrum, Retentionszeit und Retentionsindex, behält aber Quantifizierungsionen und Kommentare.",
             ));
-            ui.radio_value(
+            crate::style::radio_value(
+                ui,
                 &mut self.choice,
                 Choice::QuantIons,
                 t("Exchange quant. ions", "Quant-Ionen austauschen"),
@@ -331,10 +334,11 @@ impl LibraryEditor {
                 }
                 egui::ScrollArea::vertical()
                     .max_height(360.0)
+                    .auto_shrink([false, true])
                     .show(ui, |ui| {
                         egui::Grid::new("rt plan").striped(true).show(ui, |ui| {
                             for h in [
-                                t("Compound", "Substanz"),
+                                t("Substance", "Substanz"),
                                 "RT (min)",
                                 t("Lib RT (min)", "Bibl.-RT (min)"),
                                 "RI",

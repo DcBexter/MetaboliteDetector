@@ -223,13 +223,20 @@ impl TofWindow {
             return;
         }
         let (xs, ys, rows) = (&self.xs, &self.ys, &self.rows);
-        let shown = Plot::new("tof bins")
-            .height(180.0)
-            .x_axis_label(t("TOF bin", "TOF-Bin"))
-            .y_axis_label(t(
+        const HEIGHT: f32 = 180.0;
+        let titles = [
+            t(
                 "Intensity (sum of all scans)",
                 "Intensität (Summe aller Scans)",
-            ))
+            ),
+            t("Intensity", "Intensität"),
+        ];
+        let room = HEIGHT - crate::layout::X_AXIS_PX;
+        let y_title = crate::layout::fitting_title(ui, room, &titles.map(String::from));
+        let shown = Plot::new("tof bins")
+            .height(HEIGHT)
+            .x_axis_label(t("TOF bin", "TOF-Bin"))
+            .y_axis_label(y_title)
             .y_axis_formatter(|m, _| crate::view::compact(m.value, m.step_size))
             .show(ui, |p| {
                 let width = p.response().rect.width().max(100.0) as usize;

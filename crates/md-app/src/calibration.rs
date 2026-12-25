@@ -436,7 +436,7 @@ impl Calibration {
                 ui.text_edit_singleline(&mut self.mix_filter)
                     .labelled_by(add.id)
                     .on_hover_text(t(
-                        "Part of a library compound name; only compounds with an RI are offered",
+                        "Part of a substance name in the library; only substances with an RI are offered",
                         "Teil eines Substanznamens der Bibliothek; nur Substanzen mit RI werden angeboten",
                     ));
             });
@@ -543,6 +543,7 @@ impl Calibration {
         let mut busy = false;
         egui::ScrollArea::vertical()
             .max_height(300.0)
+            .auto_shrink([false, true])
             .show(ui, |ui| {
                 egui::Grid::new("calibration points")
                     .striped(true)

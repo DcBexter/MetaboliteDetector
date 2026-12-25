@@ -122,8 +122,8 @@ impl App {
                     "1 Lauf geöffnet, geladen in {took}"
                 ),
                 n => msg!(
-                    "{n} runs open, last batch loaded in {took}",
-                    "{n} Läufe geöffnet, letzter Stapel geladen in {took}"
+                    "{n} runs open, last ones loaded in {took}",
+                    "{n} Läufe geöffnet, die letzten geladen in {took}"
                 ),
             };
         }

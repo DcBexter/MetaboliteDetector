@@ -136,7 +136,7 @@ impl App {
                     ExportKind::Centroid => t("Centroid", "Zentroid"),
                     ExportKind::Nominal => t("Nominal mass", "Nominalmasse"),
                 };
-                ui.radio_value(&mut e.kind, kind, label);
+                crate::style::radio_value(ui, &mut e.kind, kind, label);
             }
             ui.checkbox(
                 &mut e.only_shown,
@@ -207,7 +207,8 @@ impl App {
         if !e.note.is_empty() {
             ui.label(&*e.note);
         }
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        let area = egui::ScrollArea::vertical().auto_shrink([false, true]);
+        area.show(ui, |ui| {
             for line in &e.errors {
                 ui.colored_label(ui.visuals().error_fg_color, &**line);
             }

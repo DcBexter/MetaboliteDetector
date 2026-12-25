@@ -6,11 +6,12 @@ use egui_plot::{Bar, BarChart, Line, Plot, PlotPoint, Points, Text, VLine};
 use crate::lang::{t, tf};
 use crate::plot_export::Area;
 use md_core::decimate;
+use md_core::view::{highest_in_view, visible_labels};
 use std::cell::OnceCell;
 use std::sync::Arc;
 
 use crate::view::{self, Nav, View};
-use crate::{App, Run, Trace, color, detail, export, identify};
+use crate::{App, Run, Trace, color, detail, export, identify, layout};
 
 fn chromatogram_help() -> [&'static str; 7] {
     [
@@ -89,6 +90,9 @@ fn visible_minutes(p: &mut egui_plot::PlotUi, view: &View) -> (f64, f64) {
     (to_min(b.min()[0]), to_min(b.max()[0]))
 }
 
+/// How far a drawn line may leave the data, vertically, in points; too little to see.
+const THIN_PX: f64 = 0.1;
+
 /// A run's trace and the cell holding its derivative.
 type Series<'a> = (&'a [f64], &'a OnceCell<Vec<f64>>);
 
@@ -114,28 +118,30 @@ fn run_points(
     points
 }
 
-/// Rough width of one label character and the gap between labels, in points.
-const LABEL_CHAR_PX: f32 = 7.0;
+/// Rough width of one label character, the gap between labels and the height of a text, in points.
+const LABEL_CHAR_PX: f32 = 7.5;
 const LABEL_GAP_PX: f32 = 6.0;
+const LABEL_PX: f64 = 18.0;
 /// A click this close to a component apex (along the time axis) selects the component.
 const SNAP_PX: f64 = 10.0;
 
-/// One chromatogram plot with a line per run and `marks` as dots, unzoomed when `reset`, moved by `nav`
-/// (only in one of two linked plots: the link hands the change to the other); returns
-/// the clicked retention time and the snap radius `SNAP_PX`, both in minutes.
-#[allow(clippy::too_many_arguments)]
+/// One chromatogram plot with a line per run and the components of run `active` as triangles, on the
+/// TIC also as dots with their names; unzoomed when `reset`, moved by `nav` (only in one of two linked
+/// plots: the link hands the change to the other); returns the clicked retention time and the snap
+/// radius `SNAP_PX`, both in minutes.
 fn trace_plot(
     ui: &mut egui::Ui,
     (id, reset, nav): (&str, bool, Option<Nav>),
     label: &str,
     height: f32,
-    runs: &[Run],
+    (runs, active): (&[Run], usize),
     view: &View,
-    cursor_min: f64,
     trace: fn(&Run) -> Series<'_>,
-    (marks, apexes): (&[[f64; 2]], &[f64]),
-    labels: &[identify::Label],
 ) -> Option<(f64, f64)> {
+    let run = &runs[active];
+    // Dots and names sit on the intensity, which the derivative and the SIC do not show.
+    let named = id == "tic" && !view.derivative;
+    let dark = ui.visuals().dark_mode;
     // Neither a run colour nor the dots' red, so the triangles stand out from the lines.
     let marker = ui.visuals().strong_text_color();
     let link = egui::Id::unique("chromatograms");
@@ -156,12 +162,14 @@ fn trace_plot(
             view.unit.label()
         ))
         .y_axis_label(label)
-        .y_axis_formatter(|m, _| crate::view::compact(m.value, m.step_size))
-        .show(ui, |p| {
+        .y_axis_formatter(|m, _| crate::view::compact(m.value, m.step_size));
+    let plot = layout::beside_title(ui, |ui| {
+        plot.show(ui, |p| {
             // Draw at most ~2 points per pixel of the visible range, whatever the file size.
             let (lo, hi) = visible_minutes(p, view);
             let mut y_span: Option<(f64, f64)> = None;
             let width = p.response().rect.width().max(100.0) as usize;
+            let mut lines = Vec::new();
             for (i, run) in runs.iter().enumerate() {
                 let tr = trace(run);
                 // A SIC is empty until its first job finishes.
@@ -171,9 +179,23 @@ fn trace_plot(
                         let (l, h) = y_span.unwrap_or((q[1], q[1]));
                         y_span = Some((l.min(q[1]), h.max(q[1])));
                     }
-                    p.line(Line::new(run.name.as_str(), points).color(color(i)));
+                    lines.push((i, points));
                 }
             }
+            // Marks far out of sight cost time and change nothing, except where the plot fits its y axis
+            // to all its items. A view width on both sides keeps names that reach into the view.
+            let (from, to) = match !view.auto_y && p.auto_bounds().y {
+                true => (f64::NEG_INFINITY, f64::INFINITY),
+                false => (lo - (hi - lo), hi + (hi - lo)),
+            };
+            let apexes: Vec<usize> = (run.components.iter())
+                .map(|k| k.apex_scan as usize)
+                .filter(|s| (from..=to).contains(&run.minutes[*s]))
+                .collect();
+            let labels = match named {
+                true => identify::labels(run, (from, to), |s| view.shows(s), dark),
+                false => Vec::new(),
+            };
             if let Some(nav) = nav {
                 nav.apply(p);
             }
@@ -184,15 +206,26 @@ fn trace_plot(
                 && let Some((l, h)) = y_span
             {
                 let pad = ((h - l) * 0.05).max(f64::EPSILON);
-                (y_lo, y_hi) = (l - pad, h + pad);
+                // A name on the highest peak needs its own height above it.
+                let px = f64::from(p.response().rect.height()).max(2.0 * LABEL_PX);
+                let head = match labels.is_empty() {
+                    true => pad,
+                    false => pad.max((h - l + pad) * LABEL_PX / (px - LABEL_PX)),
+                };
+                (y_lo, y_hi) = (l - pad, h + head);
                 p.set_plot_bounds_y(y_lo..=y_hi);
             }
-            if !marks.is_empty() {
-                let at = |m: &[f64; 2]| [view.time(m[0]), m[1]];
+            let per_px = (y_hi - y_lo) / f64::from(p.response().rect.height()).max(1.0);
+            for (i, points) in lines {
+                let points = md_core::thin(points, per_px * THIN_PX);
+                p.line(Line::new(runs[i].name.as_str(), points).color(color(i)));
+            }
+            if named && !apexes.is_empty() {
+                let at = |s: &usize| [view.time(run.minutes[*s]), run.tic[*s]];
                 p.points(
                     Points::new(
                         t("components", "Komponenten"),
-                        marks.iter().map(at).collect::<Vec<_>>(),
+                        apexes.iter().map(at).collect::<Vec<_>>(),
                     )
                     .radius(3.0),
                 );
@@ -207,7 +240,7 @@ fn trace_plot(
                 };
                 let tri = apexes
                     .iter()
-                    .map(|&t| [view.time(t), y])
+                    .map(|s| [view.time(run.minutes[*s]), y])
                     .collect::<Vec<_>>();
                 p.points(
                     Points::new(t("components", "Komponenten"), tri)
@@ -227,7 +260,7 @@ fn trace_plot(
                 .map(|l| l.1.chars().count() as f32 * LABEL_CHAR_PX + LABEL_GAP_PX)
                 .collect();
             let scores: Vec<f64> = labels.iter().map(|l| l.3).collect();
-            let keep = md_core::view::visible_labels(&starts, &widths, &scores);
+            let keep = visible_labels(&starts, &widths, &scores);
             for ((at, name, color, _), _) in labels.iter().zip(&keep).filter(|(_, k)| **k) {
                 let text = egui::RichText::new(name).color(*color);
                 let at = [view.time(at[0]), at[1]];
@@ -236,9 +269,10 @@ fn trace_plot(
                         .anchor(egui::Align2::LEFT_BOTTOM),
                 );
             }
-            p.vline(VLine::new("", view.time(cursor_min)));
+            p.vline(VLine::new("", view.time(run.minutes[run.scan])));
             (p.pointer_coordinate(), view.minutes(SNAP_PX / px_per_t))
-        });
+        })
+    });
     let (at, radius) = plot.inner;
     plot.response
         .clicked()
@@ -294,7 +328,7 @@ impl App {
                         left: 6,
                         ..Default::default()
                     }))
-                    .default_size(w * 0.4)
+                    .default_size(w * 0.36)
                     .size_range((w * 0.2)..=(w * 0.8))
                     .show(ui, |ui| self.detected_peaks(ui));
             } else if p.detected_peaks {
@@ -417,9 +451,9 @@ impl App {
         }
     }
 
-    /// Arrow keys move the scan cursor of the active run, unless a text field takes them.
+    /// Arrow keys move the scan cursor of the active run, unless a focused control takes them.
     fn step_scan(&mut self, ui: &egui::Ui) {
-        if ui.ctx().text_edit_focused() {
+        if layout::arrows_taken(ui.ctx()) {
             return;
         }
         let run = &mut self.runs[self.active];
@@ -438,7 +472,6 @@ impl App {
     /// snap radius (min).
     fn chromatogram_plots(&mut self, ui: &mut egui::Ui) -> Option<(f64, f64)> {
         let run = &self.runs[self.active];
-        let cursor = run.minutes[run.scan];
         // A zoom belongs to the run it was made on.
         let reset = !(self.plotted.as_ref()).is_some_and(|p| p.ptr_eq(&Arc::downgrade(&run.data)))
             || self.view.nav == Some(Nav::All);
@@ -452,47 +485,25 @@ impl App {
         let top = ui.cursor().min;
         // The old "Axes labels" switch hides the y titles of the chromatograms.
         let axes = self.settings.appearance.axes_labels;
-        let y_title = |label: String| if axes { label } else { String::new() };
-        let apexes: Vec<f64> = run
-            .components
-            .iter()
-            .map(|k| run.minutes[k.apex_scan as usize])
-            .collect();
+        let y_title = |ui: &egui::Ui, label: String, short: &str| match axes {
+            true => layout::fitting_title(ui, height - layout::X_AXIS_PX, &[label, short.into()]),
+            false => String::new(),
+        };
+        let runs = (&self.runs[..], self.active);
         if self.trace != Trace::Sic {
-            // Components of the active run as dots on its TIC; not on the derivative, whose y differs.
-            // The triangles on the time axis need no y, so they stay in every view.
-            let marks: Vec<[f64; 2]> = run
-                .components
-                .iter()
-                .filter(|_| !self.view.derivative)
-                .map(|k| {
-                    [
-                        run.minutes[k.apex_scan as usize],
-                        run.tic[k.apex_scan as usize],
-                    ]
-                })
-                .collect();
-            let labels = if self.view.derivative {
-                Vec::new()
-            } else {
-                identify::labels(run, |s| self.view.shows(s))
-            };
             clicked = trace_plot(
                 ui,
                 ("tic", reset, self.view.nav),
-                &y_title(self.derivative_label("TIC".into())),
+                &y_title(ui, self.derivative_label("TIC".into()), "TIC"),
                 height,
-                &self.runs,
+                runs,
                 &self.view,
-                cursor,
                 |r| (&r.tic, &r.d_tic),
-                (&marks, &apexes),
-                &labels,
             );
         }
         if self.trace != Trace::Tic {
             let label = format!("SIC m/z {} ± {}", self.mz, self.tolerance);
-            let label = y_title(self.derivative_label(label));
+            let label = y_title(ui, self.derivative_label(label), "SIC");
             let sic = trace_plot(
                 ui,
                 (
@@ -502,12 +513,9 @@ impl App {
                 ),
                 &label,
                 height,
-                &self.runs,
+                runs,
                 &self.view,
-                cursor,
                 |r| (&r.sic, &r.d_sic),
-                (&[], &apexes),
-                &[],
             );
             clicked = clicked.or(sic);
         }
@@ -573,8 +581,13 @@ impl App {
     }
 
     fn spectrum_plot(&mut self, ui: &mut egui::Ui) {
-        // The controls scroll in a narrow window, so the plot keeps most of the height.
-        let room = ui.available_height() * 0.4;
+        // The controls scroll where the window is too low for them, so the plot stays in view: they get
+        // what 150 px of plot leave, at least 40 %, and only whole rows, so none looks cut off.
+        let row = ui.spacing().interact_size.y.max(
+            ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y,
+        ) + ui.spacing().item_spacing.y;
+        let room = (ui.available_height() - 150.0).max(ui.available_height() * 0.4);
+        let room = (room / row).floor().max(1.0) * row;
         egui::ScrollArea::both()
             .id_salt("spectrum controls")
             .max_height(room)
@@ -614,11 +627,16 @@ impl App {
             }
         };
         let look = self.settings.appearance;
-        let mut plot = Plot::new("spectrum");
+        // The bars reach the frame's margin; the m/z above the highest one needs room for its text.
+        let px = f64::from((ui.available_height() - layout::X_AXIS_PX).max(60.0));
+        let mut plot = Plot::new("spectrum")
+            .set_margin_fraction(egui::vec2(0.05, (LABEL_PX / px).max(0.05) as f32));
         if look.axes_labels {
+            // The run stands in the title for the saved picture; a low plot has no room for it.
+            let titles = [format!("{label} — {}", run.name), label.to_owned()];
             plot = plot
                 .x_axis_label("m/z")
-                .y_axis_label(format!("{label} — {}", run.name));
+                .y_axis_label(layout::fitting_title(ui, px as f32, &titles));
         }
         // The old caption marks the found spectrum only, also when the library one is drawn below it.
         let labelled: Vec<(f64, f64)> = match (&cmp, mode) {
@@ -635,7 +653,7 @@ impl App {
         if nav == Some(Nav::All) {
             plot = plot.reset();
         }
-        let shown = plot.show(ui, |p| {
+        let draw = |p: &mut egui_plot::PlotUi| {
             if let Some(nav) = nav {
                 nav.apply(p);
             }
@@ -644,15 +662,25 @@ impl App {
             }
             if look.peak_labels {
                 let b = p.plot_bounds();
-                for (m, v) in md_core::view::highest_in_view(&labelled, b.min()[0], b.max()[0]) {
-                    // No name: a named item would get a legend row. The f32 masses print without widening noise.
-                    let text = Text::new("", PlotPoint::new(m, v), format!("{}", m as f32))
-                        .anchor(egui::Align2::CENTER_BOTTOM);
-                    p.text(text);
+                let mut texts: Vec<egui::Rect> = Vec::new();
+                for (m, v) in highest_in_view(&labelled, b.min()[0], b.max()[0]) {
+                    // The f32 masses print without widening noise.
+                    let (at, text) = (PlotPoint::new(m, v), format!("{}", m as f32));
+                    let size = egui::vec2(text.len() as f32 * LABEL_CHAR_PX, LABEL_PX as f32);
+                    let anchor = egui::Align2::CENTER_BOTTOM;
+                    let rect = anchor.anchor_size(p.screen_from_plot(at), size);
+                    // The higher peak keeps its label where two would run into each other.
+                    if texts.iter().any(|r| r.intersects(rect)) {
+                        continue;
+                    }
+                    texts.push(rect);
+                    // No name: a named item would get a legend row.
+                    p.text(Text::new("", at, text).anchor(anchor));
                 }
             }
             p.pointer_coordinate()
-        });
+        };
+        let shown = layout::beside_title(ui, |ui| plot.show(ui, draw));
         // A click on the plot sets the SIC to the nearest ion.
         if shown.response.clicked()
             && !shown.response.double_clicked()

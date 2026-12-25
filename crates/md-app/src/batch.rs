@@ -913,6 +913,7 @@ impl Batch {
         // the screen: the window's own height follows its content and would shrink with the cap.
         egui::ScrollArea::vertical()
             .id_salt("batch settings")
+            .auto_shrink([false, true])
             .max_height(ui.ctx().content_rect().height() * 0.4)
             .show(ui, |ui| self.settings_grid(ui));
         self.job_row(ui, lib, cal, reference);

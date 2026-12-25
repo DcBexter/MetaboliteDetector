@@ -183,12 +183,18 @@ pub mod text {
                 ),
             ),
             Flow::Mid => (
-                t("Mass isotopomer distributions…", "Isotopomere (MID)…"),
+                t(
+                    "Mass isotopomer distributions (MID)…",
+                    "Isotopomerverteilungen (MID)…",
+                ),
                 t(
                     "Isotopomer distributions of the library's fragments in labelling experiments",
                     "Isotopomerverteilungen der Fragmente der Bibliothek in Markierungsexperimenten",
                 ),
-                t("MIDs step by step", "MIDs Schritt für Schritt"),
+                t(
+                    "Mass isotopomer distributions step by step",
+                    "Isotopomerverteilungen Schritt für Schritt",
+                ),
             ),
         }
     }
@@ -372,8 +378,8 @@ impl Flow {
             ),
             Flow::Mid => (
                 t(
-                    "Mass isotopomer distributions",
-                    "Massenisotopomerverteilungen",
+                    "Mass isotopomer distributions (MID)",
+                    "Isotopomerverteilungen (MID)",
                 ),
                 &mut app.mid.open,
             ),
@@ -478,7 +484,7 @@ impl App {
                     (Mode::Guided, text::guided(), text::guided_hint()),
                     (Mode::Expert, text::expert(), text::expert_hint()),
                 ] {
-                    ui.radio_value(&mut g.mode, mode, name);
+                    crate::style::radio_value(ui, &mut g.mode, mode, name);
                     ui.indent(name, |ui| ui.weak(hint));
                 }
                 ui.add_space(8.0);
@@ -518,6 +524,7 @@ impl App {
                 // Per step, so a step does not open at the scroll offset of the one before.
                 egui::ScrollArea::vertical()
                     .id_salt(step)
+                    .auto_shrink([false, true])
                     .max_height(ctx.content_rect().height() * 0.5)
                     .show(ui, |ui| self.step_ui(ui, step));
                 ui.separator();

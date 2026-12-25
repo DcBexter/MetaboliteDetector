@@ -63,12 +63,12 @@ raw data (`MsData.FFT`). Pick several files to overlay them; each is analysed in
   [Results of one run](#results-of-one-run).
 - **Chromatogram** (centre): **TIC**, **SIC** (m/z ± tolerance) or **TIC + SIC**. Red dots are the detected
   components, with a triangle for each on the time axis as a larger click target; click near one to select
-  it, ←/→ steps through scans. The buttons above the plot zoom (**+**, **−**, **All**), move (◀ ▶) and
+  it, ←/→ steps through scans (after Tab put a control in focus, Escape gives the arrow keys back). The buttons above the plot zoom (**+**, **−**, **All**), move (◀ ▶) and
   toggle the crosshair; the coloured triangles filter the names by score; **?** explains the controls.
   Scroll and drag move the view, Ctrl + scroll zooms, double-click resets; another active run starts unzoomed.
 - **Spectrum** (below): the selected component, deconvoluted, or the scan typed in under **Scan** or
   **RT**. **Normalise spectrum** switches between raw, base peak, unit and relative scale; with a library
-  hit, **Split** and **Difference** compare both spectra. Click an ion to show its SIC.
+  hit, **Split** and **Difference** compare both spectra and **Both as CSV** copies or saves them. Click an ion to show its SIC.
 - **Detected peaks** (beside the spectrum): each ion of the selected component over its scans; **Model**
   adds the modelled peak profiles. Click a curve to show that ion's SIC.
 - **Component info** (right): the component next to its library entry (RT, RI, ions, S/N, sharpness,
@@ -84,20 +84,21 @@ Old `.cmp` (saved components) and `.calib` files next to a run are picked up aut
 
 **File → Open library…** loads `.mdlib`, old `.lbr`, AMDIS `.msl` and NIST `.msp`/`.sdf`. Every component
 is then searched against it; hits show in the component panel and as names in the chromatogram
-(**Show names with score** filters them). **File → Open NIST library…** loads a second, large NIST library
+(**Names with score** filters them). **File → Open NIST library…** loads a second, large NIST library
 for a "NIST search" of the selected component only; the normal library stays.
 
 **File → Library editor…** creates or changes a library: **New library** or **Edit open library**, then
-**Add component…** takes the selected component from the run. Per compound: name, RT, RI, quant ions,
+**Add component…** takes the selected component from the run. Per substance: name, RT, RI, quant ions,
 MID fragments and a comment. **Save** and **Save as…** write the text format `.mdlib`; **Export MSL** (next to Save as…) writes AMDIS MSL.
 
-![Library editor with a selected compound](images/library-editor.png)
+![Library editor with a selected substance](images/library-editor.png)
 
 ## Settings and RI calibration
 
 **Analysis → Settings…** holds peak detection, deconvolution and library search parameters. Change values,
 then **Apply**. **Load…** / **Save…** read and write the old 3.3 settings file; **Old defaults** fills in
-the 3.3 defaults. Hover over a setting for what it does and its old key (e.g. `AN_PEAK_THRESHOLD_BEGIN`).
+the 3.3 defaults. **Axis titles** and
+**Label highest peaks** change how the plots look, at once. Hover over a setting for what it does and its old key (e.g. `AN_PEAK_THRESHOLD_BEGIN`).
 
 ![Settings window](images/settings.png)
 
@@ -133,7 +134,7 @@ filter. **Export CSV…** saves the list, **Save components…** writes an old-s
 
 **Analysis → Biomarker statistics…** works on the batch table: group comparison, box plots and PCA.
 
-**Analysis → Mass isotopomer distributions…** is for labelling experiments: **Add…** runs, and it computes
+**Analysis → Mass isotopomer distributions (MID)…** is for labelling experiments: **Add…** runs, and it computes
 the isotopomer distributions of the library's MID fragments (set in the library editor) across them.
 
 Further tools under **Analysis**: **Natural isotopes…** (M+0, M+1, … of a sum formula) and **TOF

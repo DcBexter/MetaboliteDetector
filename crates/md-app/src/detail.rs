@@ -7,6 +7,7 @@ use md_core::detail::{Comparison, compare, component_detail};
 use md_core::library::LibraryCompound;
 use md_core::search::LibraryHit;
 use md_core::spectrum::Normalization;
+use rust_bausteine::look::menu_button;
 
 use crate::lang::{Msg, t, tf};
 use crate::{Run, Trace, export, identify};
@@ -93,7 +94,16 @@ pub fn controls(
 ) -> Option<Msg> {
     let mut error = None;
     // On its own line: beside a long title the buttons are squeezed and push the controls wider.
-    ui.strong(title);
+    ui.horizontal_wrapped(|ui| {
+        ui.strong(title);
+        match cmp {
+            Some((_, lib)) => ui.weak(tf!("vs. {}", "vs. {}", lib.name)),
+            None => ui.weak(t(
+                "No library hit to compare",
+                "Kein Bibliothekstreffer zum Vergleichen",
+            )),
+        };
+    });
     ui.horizontal_wrapped(|ui| {
         let none = t(
             "Select a component with a library hit to compare.",
@@ -103,38 +113,37 @@ pub fn controls(
             for m in Mode::ALL {
                 ui.selectable_value(mode, m, m.label());
             }
-            if ui
-                .button(t("Copy both", "Beide kopieren"))
-                .on_hover_text(t(
-                    "Found and library spectrum as CSV text",
-                    "Gefundenes und Bibliotheksspektrum als CSV-Text",
-                ))
-                .clicked()
-                && let Some((c, _)) = cmp
-            {
-                ui.ctx().copy_text(c.csv_text());
-            }
-            if ui
-                .button(t("Save both as CSV…", "Als CSV speichern…"))
-                .clicked()
-                && let Some((c, _)) = cmp
-                && let Some(path) = rfd::FileDialog::new()
-                    .add_filter("CSV", &["csv"])
-                    .set_file_name(format!("{file_stem}-comparison.csv"))
-                    .save_file()
-            {
-                error = export::write_file(&path, |w| c.write_csv(w)).err();
-            }
+            // One menu instead of two buttons, so the row fits beside Detected peaks.
+            menu_button(ui, t("Both as CSV", "Beide als CSV"), |ui| {
+                let Some((c, _)) = cmp else { return };
+                if ui
+                    .button(t("Copy", "Kopieren"))
+                    .on_hover_text(t(
+                        "Found and library spectrum as CSV text",
+                        "Gefundenes und Bibliotheksspektrum als CSV-Text",
+                    ))
+                    .clicked()
+                {
+                    ui.ctx().copy_text(c.csv_text());
+                }
+                if ui
+                    .button(t("Save…", "Speichern…"))
+                    .on_hover_text(t(
+                        "Found and library spectrum as a CSV file",
+                        "Gefundenes und Bibliotheksspektrum als CSV-Datei",
+                    ))
+                    .clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("CSV", &["csv"])
+                        .set_file_name(format!("{file_stem}-comparison.csv"))
+                        .save_file()
+                {
+                    error = export::write_file(&path, |w| c.write_csv(w)).err();
+                }
+            });
         })
         .response
         .on_disabled_hover_text(none);
-        match cmp {
-            Some((_, lib)) => ui.weak(tf!("vs. {}", "vs. {}", lib.name)),
-            None => ui.weak(t(
-                "No library hit to compare",
-                "Kein Bibliothekstreffer zum Vergleichen",
-            )),
-        };
     });
     error
 }

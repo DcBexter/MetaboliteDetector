@@ -10,10 +10,11 @@ cargo test --release -p metabolite-detector screenshots -- --ignored
 
 This test needs the example data (`example-data/fetch.*`) and a GPU. It writes `target/ui-snapshots/`:
 - one PNG per screen: start and main window (with and without a library) in dark and light, the main
-  window at 800 × 600, 15-run overlay, TIC + SIC, both menus,
-  settings, calibration, batch, isotopes, library editor with a selected compound, run info,
-  MID settings and results, and a batch table and statistics (group 0 against group 2) from made-up
-  quantities (`Batch::finished`); the first-start mode question in dark and light, and in Guided mode
+  window at 800 × 600 (also with settings and batch) and at 150 % scaling, 15-run overlay (also with long
+  names), TIC + SIC, both menus; in dark and light: settings, calibration, batch, isotopes, library editor
+  with a selected substance, run info, MID settings and results, and a batch table and statistics (group 0
+  against group 2) from made-up quantities (`Batch::finished`); loading, a file that cannot be read and the
+  keyboard focus; the first-start mode question in dark and light, and in Guided mode
   (dark and light) the Settings window with "Advanced" closed and one step of each of the four step flows;
 - one `*.unnamed.txt` per PNG, listing the inputs a screen reader cannot name.
 
