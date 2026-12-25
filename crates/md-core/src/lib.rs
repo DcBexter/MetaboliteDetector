@@ -19,6 +19,7 @@ pub(crate) mod legacy_numeric;
 pub mod library;
 pub mod library_add;
 pub mod mid;
+mod netcdf;
 pub mod normalize;
 pub mod peaks;
 mod quadfit;
