@@ -2,13 +2,13 @@
 //! scans, overlaid; a click on a curve picks that ion like a click in the peak table.
 
 use eframe::egui;
-use egui_plot::{Line, LineStyle, Plot};
+use egui_plot::{Line, LineStyle};
 use md_core::detail::ion_profiles;
 
 use std::sync::Arc;
 
 use crate::lang::t;
-use crate::{App, Trace, color, detail};
+use crate::{App, Trace, color, detail, layout};
 
 /// A click this close to a curve, vertically, picks its ion.
 const PICK_PX: f32 = 12.0;
@@ -40,35 +40,33 @@ impl App {
         let picked = |mass: u32| self.trace != Trace::Tic && self.mz == mass as f32;
         let first = f64::from(c.first_scan) + 1.0;
         // One plot memory per component, so a zoom on one never hides the next one's curves.
-        let mut plot = Plot::new(("detected peaks", Arc::as_ptr(&run.data), run.rev, k));
+        let mut plot = layout::plot(("detected peaks", Arc::as_ptr(&run.data), run.rev, k));
         if self.settings.appearance.axes_labels {
             plot = plot
                 .x_axis_label(t("Scan", "Scan"))
                 .y_axis_label(t("Intensity", "Intensität"));
         }
-        let shown = plot
-            .y_axis_formatter(|m, _| crate::view::compact(m.value, m.step_size))
-            .show(ui, |p| {
-                for (i, ion) in profiles.iter().enumerate() {
-                    let points = |ys: &[f64]| -> Vec<[f64; 2]> {
-                        (ys.iter().enumerate())
-                            .map(|(s, y)| [first + s as f64, *y])
-                            .collect()
-                    };
-                    let name = ion.mass.to_string();
-                    let line = Line::new(&name, points(&ion.measured))
+        let shown = plot.show(ui, |p| {
+            for (i, ion) in profiles.iter().enumerate() {
+                let points = |ys: &[f64]| -> Vec<[f64; 2]> {
+                    (ys.iter().enumerate())
+                        .map(|(s, y)| [first + s as f64, *y])
+                        .collect()
+                };
+                let name = ion.mass.to_string();
+                let line = Line::new(&name, points(&ion.measured))
+                    .color(color(i))
+                    .highlight(picked(ion.mass));
+                p.line(line);
+                if self.model_profile && !ion.modelled.is_empty() {
+                    let model = Line::new(&name, points(&ion.modelled))
                         .color(color(i))
-                        .highlight(picked(ion.mass));
-                    p.line(line);
-                    if self.model_profile && !ion.modelled.is_empty() {
-                        let model = Line::new(&name, points(&ion.modelled))
-                            .color(color(i))
-                            .style(LineStyle::dashed_dense());
-                        p.line(model);
-                    }
+                        .style(LineStyle::dashed_dense());
+                    p.line(model);
                 }
-                p.pointer_coordinate()
-            });
+            }
+            p.pointer_coordinate()
+        });
         // The curve nearest to the click at that scan, if it passes within `PICK_PX`.
         let t = &shown.transform;
         if shown.response.clicked()

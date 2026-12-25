@@ -4,9 +4,9 @@
 use rust_bausteine::look::menu_button;
 use std::path::{Path, PathBuf};
 
-use crate::layout::ToolWindow;
+use crate::layout::{self, ToolWindow};
 use eframe::egui;
-use egui_plot::{Bar, BarChart, Plot};
+use egui_plot::{Bar, BarChart};
 use md_core::library::{LibraryCompound, MslType, save_mdlib, write_msl_as};
 use md_core::library_add::check;
 
@@ -549,7 +549,7 @@ impl LibraryEditor {
         let bars = (s.masses.iter().zip(&s.values))
             .map(|(m, v)| Bar::new(*m as f64, *v as f64).width(0.3))
             .collect();
-        Plot::new("library spectrum")
+        layout::plot("library spectrum")
             .height(220.0)
             .x_axis_label("m/z")
             .y_axis_label(t("Intensity", "Intensität"))

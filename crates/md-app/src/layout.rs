@@ -2,6 +2,7 @@
 //! in `style::apply`.
 
 use eframe::egui;
+use egui_plot::{AxisHints, Plot};
 
 use crate::lang::t;
 
@@ -134,6 +135,32 @@ pub fn beside_title<R>(ui: &mut egui::Ui, plot: impl FnOnce(&mut egui::Ui) -> R)
     (egui::Frame::NONE.inner_margin(margin))
         .show(ui, plot)
         .inner
+}
+
+/// Every plot of the app starts here, for its axis numbers. egui_plot fades numbers that stand close
+/// together; these are either in full colour or left out. Its own y axis has a number at every power of
+/// ten only, a single one in a low plot; this one also at 2 and 5 (`y_steps`).
+pub fn plot<'a>(id: impl egui::AsIdSalt) -> Plot<'a> {
+    // Room for a number: 40 px sideways (egui_plot's 60 leave a narrow plot without any; one that is wider
+    // is left out there), and the height of its text.
+    let (x, y) = (AxisHints::new_x(), AxisHints::new_y());
+    let y = y.formatter(|m, _| crate::view::compact(m.value, m.step_size));
+    Plot::new(id)
+        .custom_x_axes(vec![x.label_spacing(40.0..=40.1)])
+        .custom_y_axes(vec![y.label_spacing(15.0..=15.1)])
+        .y_grid_spacer(egui_plot::uniform_grid_spacer(y_steps))
+}
+
+/// The smallest step of 1, 2 or 5 times a power of ten with 16 px or more, and the powers above it.
+fn y_steps(grid: egui_plot::GridInput) -> [f64; 3] {
+    // 8 px, the least distance of two grid lines.
+    let least = 2.0 * grid.base_step_size.abs();
+    let ten = 10_f64.powf(least.log10().ceil());
+    let step = [0.2, 0.5]
+        .map(|s| s * ten)
+        .into_iter()
+        .find(|s| *s >= least);
+    [step.unwrap_or(ten), ten, 10.0 * ten]
 }
 
 /// Room the x axis takes below a plot: its numbers and its title.
@@ -502,6 +529,57 @@ mod tests {
             assert_eq!(layout::fitting_title(ui, 0.0, &titles), "");
         });
         out.textures_delta.clear();
+    }
+
+    /// The numbers a plot of `size` draws beside a line over 3.6 min from 0 to `top`, left of it (the y
+    /// axis) and below it, each with its colour.
+    fn axis_texts(
+        ctx: &egui::Context,
+        size: egui::Vec2,
+        top: f64,
+    ) -> [Vec<(String, egui::Color32)>; 2] {
+        let mut area = egui::Rect::NOTHING;
+        let mut shapes = Vec::new();
+        for _ in 0..3 {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                let line = egui_plot::Line::new("line", vec![[0.0, 0.0], [3.6, top]]);
+                let plot = layout::plot("plot").width(size.x).height(size.y);
+                area = plot.show(ui, |p| p.line(line)).response.rect;
+            });
+            out.textures_delta.clear();
+            shapes = out.shapes;
+        }
+        let mut found = [Vec::new(), Vec::new()];
+        for shape in shapes {
+            if let egui::Shape::Text(t) = shape.shape {
+                let at = usize::from(t.pos.y >= area.max.y);
+                let color = t.galley.job.sections[0].format.color;
+                found[at].push((t.galley.text().to_owned(), color));
+            }
+        }
+        found
+    }
+
+    /// egui_plot fades the numbers of its axes to under 4.5:1 and leaves a small plot with one or none.
+    #[test]
+    fn axis_numbers_are_readable_and_a_small_plot_has_two() {
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            let ctx = egui::Context::default();
+            style::apply(&ctx);
+            ctx.set_theme(theme);
+            let text = ctx.style_of(theme).visuals.text_color();
+            for height in (90..500).step_by(7) {
+                for top in [1.0, 1.3, 1.9, 2.4, 3.6, 5.1, 7.7, 9.9].map(|t| t * 1e6) {
+                    let size = egui::vec2(150.0 + height as f32, height as f32);
+                    let [y, x] = axis_texts(&ctx, size, top);
+                    let at = format!("{height} px, 0 to {top}: {y:?} {x:?}");
+                    assert!(y.len() >= 2 && x.len() >= 2, "{at}");
+                    assert!(y.iter().chain(&x).all(|t| t.1 == text), "{at}");
+                    let names: HashSet<_> = y.iter().map(|t| &t.0).collect();
+                    assert_eq!(names.len(), y.len(), "{at}");
+                }
+            }
+        }
     }
 
     #[test]

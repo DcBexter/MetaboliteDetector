@@ -47,6 +47,18 @@ fn sources() -> Vec<(PathBuf, String)> {
     found
 }
 
+/// `layout::plot` keeps the numbers of the axes readable, so no plot is made without it.
+#[test]
+fn every_plot_starts_from_the_shared_one() {
+    for (path, text) in sources() {
+        let made = text.matches("Plot::new(").count() - text.matches("BoxPlot::new(").count();
+        let name = path.file_name().unwrap().to_string_lossy();
+        // The PDF and SVG test draws one of its own; this file has the search text.
+        let own = ["layout.rs", "vector.rs", "ui_tests.rs"].contains(&&*name);
+        assert!(made == 0 || own, "{name}: use layout::plot");
+    }
+}
+
 /// Calls whose first string argument is shown to the user.
 const TEXT_CALLS: [&str; 27] = [
     "label",
@@ -624,6 +636,14 @@ fn small_and_scaled_shots(shots: &Shots, paths: &[PathBuf]) {
     h.state_mut().model_profile = true;
     h.run_steps(4);
     shots.save(&mut h, "02b-main-800x600");
+    h.state_mut().trace = Trace::Both;
+    wait(&mut h, |a| {
+        a.runs
+            .iter()
+            .all(|r| r.sic_job.is_none() && !r.sic.is_empty())
+    });
+    shots.save(&mut h, "04b-tic-sic-800x600");
+    h.state_mut().trace = Trace::Tic;
     h.state_mut().settings.open = true;
     h.run_steps(3);
     shots.save(&mut h, "07b-settings-800x600");

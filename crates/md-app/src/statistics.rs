@@ -3,11 +3,11 @@
 
 use crate::errors;
 use crate::lang::{self, Msg, msg, tf};
-use crate::layout::ToolWindow;
+use crate::layout::{self, ToolWindow};
 use eframe::egui;
 use egui_extras::{Column, TableBuilder};
 use egui_plot::{
-    Bar, BarChart, BoxElem, BoxPlot, BoxSpread, Legend, Line, Plot, PlotPoints, Points, Text,
+    Bar, BarChart, BoxElem, BoxPlot, BoxSpread, Legend, Line, PlotPoints, Points, Text,
 };
 use md_core::batch::Table;
 use md_core::normalize::POOL_GROUP;
@@ -549,7 +549,7 @@ impl Statistics {
             })
             .collect();
         plot_export::with_button(ui, "box-plot", |ui| {
-            Plot::new("biomarker box plot")
+            layout::plot("biomarker box plot")
                 .x_axis_label(lang::t("Replicate group", "Replikatgruppe"))
                 .y_axis_label(lang::t("Intensity", "Intensität"))
                 .x_axis_formatter(move |m, _| {
@@ -641,7 +641,7 @@ fn scores_plot(ui: &mut egui::Ui, t: &Table, p: &Pca, pc: [usize; 2]) {
             groups.push(&t.groups[*c]);
         }
     }
-    Plot::new("pca scores")
+    layout::plot("pca scores")
         .legend(Legend::default())
         .data_aspect(1.0)
         .x_axis_label(label(pc[0]))
@@ -684,7 +684,7 @@ fn loadings_plot(ui: &mut egui::Ui, t: &Table, p: &Pca, pc: [usize; 2]) {
             .map(|(i, j)| Bar::new(-(i as f64) + shift, p.loadings[c][*j]).width(0.35))
             .collect()
     };
-    Plot::new("pca loadings")
+    layout::plot("pca loadings")
         .legend(Legend::default())
         .x_axis_label(lang::t("Loading", "Ladung"))
         .y_axis_formatter(move |m, _| {
@@ -724,7 +724,7 @@ fn variance_plot(ui: &mut egui::Ui, p: &Pca) {
         .enumerate()
         .map(|(i, v)| Bar::new((i + 1) as f64, 100.0 * v).width(0.6))
         .collect();
-    Plot::new("pca variance")
+    layout::plot("pca variance")
         .legend(Legend::default())
         .x_axis_label(lang::t("Component", "Komponente"))
         .y_axis_label(lang::t("Explained variance (%)", "Erklärte Varianz (%)"))

@@ -1,7 +1,7 @@
 //! Central panel: trace selection, TIC/SIC plots, scan cursor and the spectrum below them.
 
 use eframe::egui;
-use egui_plot::{Bar, BarChart, Line, Plot, PlotPoint, Points, Text, VLine};
+use egui_plot::{Bar, BarChart, Line, PlotPoint, Points, Text, VLine};
 
 use crate::lang::{t, tf};
 use crate::plot_export::Area;
@@ -145,7 +145,7 @@ fn trace_plot(
     // Neither a run colour nor the dots' red, so the triangles stand out from the lines.
     let marker = ui.visuals().strong_text_color();
     let link = egui::Id::unique("chromatograms");
-    let mut plot = Plot::new(id);
+    let mut plot = layout::plot(id);
     if reset {
         plot = plot.reset();
     }
@@ -161,8 +161,7 @@ fn trace_plot(
             "Retentionszeit ({})",
             view.unit.label()
         ))
-        .y_axis_label(label)
-        .y_axis_formatter(|m, _| crate::view::compact(m.value, m.step_size));
+        .y_axis_label(label);
     let plot = layout::beside_title(ui, |ui| {
         plot.show(ui, |p| {
             // Draw at most ~2 points per pixel of the visible range, whatever the file size.
@@ -629,7 +628,7 @@ impl App {
         let look = self.settings.appearance;
         // The bars reach the frame's margin; the m/z above the highest one needs room for its text.
         let px = f64::from((ui.available_height() - layout::X_AXIS_PX).max(60.0));
-        let mut plot = Plot::new("spectrum")
+        let mut plot = layout::plot("spectrum")
             .set_margin_fraction(egui::vec2(0.05, (LABEL_PX / px).max(0.05) as f32));
         if look.axes_labels {
             // The run stands in the title for the saved picture; a low plot has no room for it.

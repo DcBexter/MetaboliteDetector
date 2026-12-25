@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 
 use crate::errors;
 use crate::lang::{Msg, msg, t, tf};
-use crate::layout::ToolWindow;
+use crate::layout::{self, ToolWindow};
 use eframe::egui;
-use egui_plot::{Bar, BarChart, BoxElem, BoxPlot, BoxSpread, Legend, LegendGrouping, Plot};
+use egui_plot::{Bar, BarChart, BoxElem, BoxPlot, BoxSpread, Legend, LegendGrouping};
 use md_core::isotope::IsotopeTable;
 use md_core::mid::{
     Correction, FragmentMid, GROUP_COLUMN, Method, MidReport, MidStudy, MidStudyError, Move,
@@ -742,7 +742,7 @@ fn fragment_plot(
     let width = 0.8 / series.len().max(1) as f64;
     let whisker = ui.visuals().text_color();
     let top = ui.cursor().min;
-    Plot::new(("mid plot", id))
+    layout::plot(("mid plot", id))
         .height(160.0)
         // By id: the default groups by name, which would merge runs with the same short name again.
         .legend(Legend::default().grouping(LegendGrouping::ById))
