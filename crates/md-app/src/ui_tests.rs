@@ -355,14 +355,26 @@ impl Shots {
     fn save(&self, h: &mut Harness<'_, App>, name: &str) {
         self.write(h, name);
         crate::lang::set(crate::lang::Lang::De);
-        h.run_steps(2);
+        // A window follows its longer German contents a few frames late.
+        h.run_steps(6);
         self.write(h, &format!("{name}.de"));
         crate::lang::set(crate::lang::Lang::En);
         h.run_steps(2);
     }
 
+    /// `save` in the dark theme and, as `name-light`, in the light one.
+    fn save_both(&self, h: &mut Harness<'_, App>, name: &str) {
+        self.save(h, name);
+        h.ctx.set_theme(egui::Theme::Light);
+        h.run_steps(2);
+        self.save(h, &format!("{name}-light"));
+        h.ctx.set_theme(egui::Theme::Dark);
+        h.run_steps(2);
+    }
+
     fn write(&self, h: &mut Harness<'_, App>, name: &str) {
-        let img = h.render().expect("render");
+        // wgpu waits 5 s at most; a GPU shared with other programs may need another try.
+        let img = (0..5).find_map(|_| h.render().ok()).expect("render");
         let file = std::fs::File::create(self.dir.join(format!("{name}.png"))).unwrap();
         let mut enc = png::Encoder::new(file, img.width(), img.height());
         enc.set_color(png::ColorType::Rgba);
@@ -395,6 +407,7 @@ fn open(h: &mut Harness<'_, App>, paths: &[PathBuf]) {
     let run = &mut h.state_mut().runs[0];
     run.component = Some(1.min(run.components.len() - 1));
     run.scan = run.components[run.component.unwrap()].apex_scan as usize;
+    h.run_steps(2);
 }
 
 #[test]
@@ -435,16 +448,8 @@ fn screenshots() {
         });
         shots.save(&mut h, &format!("02c-derivative-sic-{tag}"));
     }
-    // The smallest window the layout is checked at: the spectrum must stay in view.
-    let mut h = Harness::builder()
-        .with_size([800.0, 600.0])
-        .with_accessibility_check(false)
-        .with_context_setup(crate::style::apply)
-        .build_eframe(|_| App::default());
-    open(&mut h, &paths[..3]);
-    h.state_mut().model_profile = true;
-    h.run_steps(4);
-    shots.save(&mut h, "02b-main-800x600");
+    small_and_scaled_shots(&shots, &paths[..3]);
+    state_shots(&shots, &paths[..3]);
 
     let mut h = harness(egui::Theme::Dark);
     open(&mut h, &paths);
@@ -505,7 +510,7 @@ fn screenshots() {
             // A grid takes its column widths from the frame before.
             h.run_steps(3);
         }
-        shots.save(&mut h, name);
+        shots.save_both(&mut h, name);
         *open(h.state_mut()) = false;
         h.run_steps(2);
     }
@@ -521,7 +526,7 @@ fn screenshots() {
     h.state_mut().mid.demo(paths[..4].to_vec());
     h.state_mut().mid.open = true;
     h.run_steps(3);
-    shots.save(&mut h, "14-mid-settings");
+    shots.save_both(&mut h, "14-mid-settings");
     h.get_by_label("Start").click();
     h.run_steps(2);
     wait(&mut h, |a| !a.mid.busy());
@@ -530,7 +535,7 @@ fn screenshots() {
         .unwrap()
         .click();
     h.run_steps(3);
-    shots.save(&mut h, "15-mid-results");
+    shots.save_both(&mut h, "15-mid-results");
     h.state_mut().mid.open = false;
 
     // A batch of made-up quantities over the open runs, in groups of ten by file name, so the
@@ -571,14 +576,14 @@ fn screenshots() {
     batch.settings.replicates = r"eg(\d)\d".into();
     batch.open = true;
     h.run_steps(3);
-    shots.save(&mut h, "16-batch-table");
+    shots.save_both(&mut h, "16-batch-table");
     h.state_mut().batch.open = false;
     h.state_mut().statistics.open = true;
     h.run_steps(3);
     // Group 0 (runs 04 to 09) against group 2 (runs 20 to 26).
     h.state_mut().statistics.compare("0", "2");
     h.run_steps(3);
-    shots.save(&mut h, "17-statistics");
+    shots.save_both(&mut h, "17-statistics");
     h.hover_at(egui::pos2(800.0, 500.0));
     h.run_steps(2);
     h.event(egui::Event::MouseWheel {
@@ -590,6 +595,85 @@ fn screenshots() {
     });
     h.run_steps(5);
     shots.save(&mut h, "17b-statistics-scrolled");
+    h.state_mut().statistics.open = false;
+
+    // Names as labs write them, in the lists, the plot and the hit table.
+    let mut lib = library(h.state());
+    for (k, c) in lib.compounds.iter_mut().enumerate() {
+        c.name = format!("N-Acetylglucosamine methoxyamine {k} (5TMS), main product");
+    }
+    for (i, run) in h.state_mut().runs.iter_mut().enumerate() {
+        run.name = format!("2026-12-25_E-coli_wildtype_13C-glucose_replicate_{i:02}");
+        run.ident = None;
+    }
+    h.state_mut().library = Some(Arc::new(lib));
+    wait(&mut h, |a| a.runs.iter().all(|r| r.ident.is_some()));
+    shots.save_both(&mut h, "03b-long-names");
+}
+
+/// The smallest window the layout is checked at, where the spectrum must stay in view, also with tool
+/// windows; and a 1280 × 800 screen at 150 % scaling.
+fn small_and_scaled_shots(shots: &Shots, paths: &[PathBuf]) {
+    let mut h = Harness::builder()
+        .with_size([800.0, 600.0])
+        .with_accessibility_check(false)
+        .with_context_setup(crate::style::apply)
+        .build_eframe(|_| App::default());
+    open(&mut h, paths);
+    h.state_mut().model_profile = true;
+    h.run_steps(4);
+    shots.save(&mut h, "02b-main-800x600");
+    h.state_mut().settings.open = true;
+    h.run_steps(3);
+    shots.save(&mut h, "07b-settings-800x600");
+    h.state_mut().settings.open = false;
+    h.state_mut().batch.open = true;
+    h.run_steps(3);
+    shots.save(&mut h, "09b-batch-800x600");
+
+    let mut h = Harness::builder()
+        .with_size([1280.0 / 1.5, 800.0 / 1.5])
+        .with_pixels_per_point(1.5)
+        .with_accessibility_check(false)
+        .with_context_setup(crate::style::apply)
+        .build_eframe(|_| App::default());
+    open(&mut h, paths);
+    shots.save(&mut h, "02d-main-150-percent");
+}
+
+/// Loading, a file that cannot be read, and the outline of the control with the keyboard focus.
+fn state_shots(shots: &Shots, paths: &[PathBuf]) {
+    let mut h = harness(egui::Theme::Dark);
+    let job = |h: &Harness<'_, App>| {
+        crate::Job::spawn(&h.ctx, |_, cancel| {
+            while !cancel.is_cancelled() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(crate::lang::Msg::from("cancelled"))
+        })
+    };
+    let loading = job(&h);
+    h.state_mut().loading.push(("more.cdf".into(), loading));
+    h.run_steps(3);
+    shots.save_both(&mut h, "26-loading-first");
+    h.state_mut().loading.clear();
+    open(&mut h, paths);
+    let loading = job(&h);
+    h.state_mut().loading.push(("more.cdf".into(), loading));
+    h.run_steps(3);
+    shots.save(&mut h, "26b-loading-more");
+    h.state_mut().loading.clear();
+
+    let ctx = h.ctx.clone();
+    h.state_mut().open(&ctx, "missing/7235eg99.cdf".into());
+    wait(&mut h, |a| a.loading.is_empty());
+    assert!(h.state().error.is_some());
+    shots.save_both(&mut h, "27-error");
+    h.state_mut().error = None;
+
+    h.get_by_label("Auto Y").focus();
+    h.run_steps(3);
+    shots.save_both(&mut h, "28-focus");
 }
 
 /// The Help menu, About and Updates with a newer version waiting.
@@ -606,6 +690,8 @@ fn help_shots(shots: &Shots) {
         h.state_mut().about_open = false;
         h.get_by_label("Help").click();
         h.run_steps(3);
+        // In German another menu is at this place, and hovering it would open that one.
+        h.remove_cursor();
         shots.save(&mut h, &format!("25-menu-help-{tag}"));
     }
 }
