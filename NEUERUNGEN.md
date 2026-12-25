@@ -1,3 +1,11 @@
+## Neu in 0.3.2
+
+- **Über:** Als Autoren des Originalprogramms von 2009 stehen dort jetzt nur noch die im Zitat genannten, Karsten Hiller et al.
+
+## New in 0.3.2
+
+- **About:** The authors of the original program of 2009 are now only those named in the citation, Karsten Hiller et al.
+
 ## Neu in 0.3.1
 
 - **Schneller bei vielen Läufen:** Läufe öffnen sich schneller und mit weniger Arbeitsspeicher. Auch die Batch-Tabelle, Plots mit vielen Läufen und der Export der MIDs sind deutlich schneller.
