@@ -734,7 +734,7 @@ size=@Size(1591 800)
             .set_bytes("LS_RESOLUTION", Type::Bytes, &variant)
             .unwrap();
         algorithm.set_string("rc_save_file", "").unwrap();
-        let run = r"C:\Käse\α 測定.cdf";
+        let run = r"C:\Käse\Öl α.cdf";
         create(&format!(r"{root}\GUI\Files"))
             .set_string("rc_open_file", run)
             .unwrap();
