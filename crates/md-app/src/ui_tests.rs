@@ -418,7 +418,8 @@ fn screenshots() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let shots = Shots { dir };
-    help_shots(&shots);
+    // All screens in one test: two that rendered at once ended in an access violation (#571).
+    plain_shots(&shots);
     let paths = runs();
 
     for (theme, tag) in [(egui::Theme::Dark, "dark"), (egui::Theme::Light, "light")] {
@@ -676,8 +677,9 @@ fn state_shots(shots: &Shots, paths: &[PathBuf]) {
     shots.save_both(&mut h, "28-focus");
 }
 
-/// The Help menu, About and Updates with a newer version waiting.
-fn help_shots(shots: &Shots) {
+/// The screens that need no example data: the Help menu, About, Updates with a newer version waiting and
+/// the TOF calibration.
+fn plain_shots(shots: &Shots) {
     for (theme, tag) in [(egui::Theme::Dark, "dark"), (egui::Theme::Light, "light")] {
         let mut h = harness(theme);
         h.state_mut().updater = crate::update::Updater::demo(true);
@@ -693,6 +695,11 @@ fn help_shots(shots: &Shots) {
         // In German another menu is at this place, and hovering it would open that one.
         h.remove_cursor();
         shots.save(&mut h, &format!("25-menu-help-{tag}"));
+
+        let mut h = harness(theme);
+        h.state_mut().tof = crate::tof_calibration::TofWindow::demo();
+        h.run_steps(3);
+        shots.save(&mut h, &format!("14-tof-calibration-{tag}"));
     }
 }
 
@@ -728,20 +735,6 @@ fn fake_integral(path: &Path, run: usize, compound: usize) -> f64 {
     let noise = ((run * 7 + compound * 3) % 5) as f64;
     let effect = 0.1 * (compound % 5) as f64;
     1000.0 * (compound + 1) as f64 * (1.0 + effect * group + 0.05 * noise)
-}
-
-#[test]
-#[ignore = "needs a GPU; writes target/ui-snapshots"]
-fn tof_calibration_screenshot() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/ui-snapshots");
-    std::fs::create_dir_all(&dir).unwrap();
-    let shots = Shots { dir };
-    for (theme, tag) in [(egui::Theme::Dark, "dark"), (egui::Theme::Light, "light")] {
-        let mut h = harness(theme);
-        h.state_mut().tof = crate::tof_calibration::TofWindow::demo();
-        h.run_steps(3);
-        shots.save(&mut h, &format!("14-tof-calibration-{tag}"));
-    }
 }
 
 /// The view toolbar: a score triangle switches its band, the zoom buttons run, "?" explains the plot.
