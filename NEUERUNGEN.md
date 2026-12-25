@@ -1,3 +1,34 @@
+## Neu in 0.2.5
+
+- **Schneller da, weniger Arbeitsspeicher:** Das Fenster öffnet sich schneller, und das Programm braucht deutlich weniger Arbeitsspeicher.
+- **Titelleiste:** Sie behält unter Windows ihre Farbe, auch wenn sich in Windows eine Einstellung ändert.
+- Kleine Verbesserungen im Hintergrund
+- **Updates:** Reißt die Verbindung ab, meldet das Programm es nach 15 Sekunden, statt bis zu einer halben Stunde zu warten.
+- **Neuerungen:** Die Stichworte im Update-Fenster sind fett und so schneller zu finden.
+- **Vorlesen:** Wird das Fenster mit allen Versionen vorgelesen, nennt jeder Knopf seine Version.
+- **Kleine Fenster:** Die Knöpfe im Über-Fenster werden nicht mehr abgeschnitten, und die Tabulatortaste rollt dort zu allem, was sie erreicht.
+- **Ränder:** Leere Kästchen, Felder und Knöpfe heben sich deutlicher vom Hintergrund ab.
+- **Fedora, openSUSE und Arch:** Dateinamen in weiteren Schriften, etwa Georgisch, erscheinen auch dort, wenn DejaVu installiert ist.
+- **Kästchen in Menüs:** Leere Kästchen und Auswahlpunkte sind in Menüs wieder zu sehen.
+
+## New in 0.2.5
+
+- **Opens faster, less memory:** The window opens faster, and the program needs much less memory.
+- **Title bar:** On Windows it keeps its colour, even when a setting changes in Windows.
+- Small improvements behind the scenes
+- **Updates:** When the connection breaks off, the program says so after 15 seconds instead of waiting for up to half an hour.
+- **What is new:** The key words in the update window are bold and quicker to find.
+- **Screen readers:** In the window with all versions, every button says which version it installs.
+- **Small windows:** The buttons of the About window are no longer cut off, and the Tab key scrolls to everything it reaches there.
+- **Borders:** Empty checkboxes, fields and buttons stand out more clearly from the background.
+- **Fedora, openSUSE and Arch:** File names in further scripts such as Georgian show there too when DejaVu is installed.
+- **Checkboxes in menus:** Empty checkboxes and option buttons can be seen in menus again.
+
+## Für Entwickler
+
+- Der gemeinsame Ablauf und die Bibliothek sind auf rust-bausteine 0.4.6.
+- Nummer und Neuerungen vergibt der gemeinsame Ablauf beim Release.
+
 ## New in 0.2.4
 
 - **Update with progress:** While a new version loads, you see how far it is, and you can cancel.
