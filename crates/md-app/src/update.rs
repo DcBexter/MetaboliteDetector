@@ -308,6 +308,12 @@ fn previous_files(exe: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Windows' folder, to start its programs by full path: by name alone Windows would first look in the
+/// folder of this program.
+pub fn windows_dir() -> PathBuf {
+    std::env::var_os("SystemRoot").map_or_else(|| r"C:\Windows".into(), PathBuf::from)
+}
+
 /// Whether an installer put this program here, and then whether it did for all users. The setup
 /// registers its folder; the MSI installs into `<LocalAppData>\Programs`, with `ALLUSERS=1` into `<ProgramFiles>`.
 fn installed_for_all_users() -> Option<bool> {
@@ -406,7 +412,7 @@ fn setup_helper(dir: &Path, setup: &Path, exe: &Path) -> Result<(), String> {
     // -EncodedCommand (UTF-16LE, base64) needs no quoting and is not subject to the execution policy.
     let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
     let encoded = base64::engine::general_purpose::STANDARD.encode(utf16);
-    Command::new("powershell.exe")
+    Command::new(windows_dir().join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
         .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded])
         .env("MD_SETUP", setup)
         .env("MD_DIR", dir)

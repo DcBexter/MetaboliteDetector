@@ -140,7 +140,10 @@ impl App {
     /// Returns the address where egui has to open it instead (not on Windows).
     fn open_folder(&mut self, dir: &std::path::Path) -> Option<String> {
         let done = std::fs::create_dir_all(dir).and_then(|()| match cfg!(windows) {
-            true => (std::process::Command::new("explorer").arg(dir).spawn()).map(|_| ()),
+            true => (std::process::Command::new(crate::update::windows_dir().join("explorer.exe"))
+                .arg(dir)
+                .spawn())
+            .map(|_| ()),
             false => Ok(()),
         });
         if let Err(e) = done {
