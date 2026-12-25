@@ -16,7 +16,7 @@ use crate::library::LibraryCompound;
 /// `(174/8)(261/5)` → `[(174, 8), (261, 5)]`: (first ion, number of ions), sorted by ion; repeated
 /// ions come latest first, as in the old `QMultiMap`. Empty when nothing parses. Fragments of more
 /// than [`MAX_FRAGMENT_IONS`] ions are dropped; the old program would loop over all of them.
-pub fn parse_fragments(text: &str) -> Vec<(u32, u32)> {
+pub(crate) fn parse_fragments(text: &str) -> Vec<(u32, u32)> {
     static FRAGMENT: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\((\d+)/(\d+)\)").expect("valid pattern"));
     let mut out: Vec<(u32, u32)> = (FRAGMENT.captures_iter(text))

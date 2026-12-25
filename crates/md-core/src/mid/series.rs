@@ -44,7 +44,7 @@ pub struct Correction<'a> {
 /// A fragment of a library substance: ions `lo..=hi`, its sum formula and MID size (0 = one share
 /// per ion).
 #[derive(Debug, Clone, PartialEq)]
-pub struct Fragment<'a> {
+pub(crate) struct Fragment<'a> {
     pub lo: u32,
     pub hi: u32,
     pub formula: &'a str,
@@ -53,7 +53,7 @@ pub struct Fragment<'a> {
 
 /// Fragments of a substance in the old order: by the (start, end) pair as entered. Fragments wider
 /// than [`MAX_FRAGMENT_IONS`](super::MAX_FRAGMENT_IONS) are left out.
-pub fn fragments(c: &LibraryCompound) -> Vec<Fragment<'_>> {
+pub(crate) fn fragments(c: &LibraryCompound) -> Vec<Fragment<'_>> {
     let mut keys: Vec<&(u32, u32, String)> = (c.formulas.iter())
         .filter(|f| f.0.abs_diff(f.1) < super::MAX_FRAGMENT_IONS)
         .collect();
@@ -87,7 +87,7 @@ pub fn mid_library(lib: &[LibraryCompound]) -> Vec<LibraryCompound> {
 }
 
 /// Integrals of ions `lo..=hi` in one run (old `CompoundSeries::getIntegral`), 0 for an ion without peak.
-pub fn intensities(found: &Found, lo: u32, hi: u32) -> Vec<f64> {
+pub(crate) fn intensities(found: &Found, lo: u32, hi: u32) -> Vec<f64> {
     (lo..=hi)
         .map(|m| {
             (found.ions.iter())

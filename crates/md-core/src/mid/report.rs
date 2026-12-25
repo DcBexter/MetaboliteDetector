@@ -78,7 +78,7 @@ impl MidReport {
     }
 
     /// The MIDs with the fits back in their first run order, the order the statistics sum in.
-    pub fn mids_in_run_order(&self) -> Mids {
+    pub(crate) fn mids_in_run_order(&self) -> Mids {
         let mut m = self.mids.clone();
         for f in m.compounds.iter_mut().flat_map(|c| &mut c.fragments) {
             let mut fits = vec![None; f.fits.len()];

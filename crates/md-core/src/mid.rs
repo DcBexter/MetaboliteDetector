@@ -11,13 +11,11 @@ mod study;
 
 pub use report::{MidReport, Move};
 
-pub use export::{group_stat, qt_g};
+pub use export::group_stat;
+pub(crate) use export::qt_g;
 
-pub use frag::{FragExport, frag_export, parse_fragments};
-pub use series::{
-    CompoundMid, Correction, Fragment, FragmentMid, Method, Mids, determine, fragments,
-    intensities, mid_library,
-};
+pub use frag::{FragExport, frag_export};
+pub use series::{CompoundMid, Correction, FragmentMid, Method, Mids, determine, mid_library};
 pub use study::{GROUP_COLUMN, MidStudy, MidStudyError, MidStudyResult, run_mid_study};
 
 use crate::isotope::{Formula, IsotopeTable};
@@ -25,7 +23,7 @@ use crate::job::Cancel;
 
 /// Widest fragment taken from library text or a `FRAG` feature: GC-MS spectra end near m/z 1000,
 /// so anything wider is a typo that would freeze the scan or the export.
-pub const MAX_FRAGMENT_IONS: u32 = 1000;
+pub(crate) const MAX_FRAGMENT_IONS: u32 = 1000;
 
 /// One fitted MID. `None` stands for the old program's `-1` ("not available").
 #[derive(Debug, Clone, PartialEq)]
@@ -50,7 +48,7 @@ fn normalize(v: &[f64]) -> Vec<f64> {
 /// replaced by the label (one atom fewer of `tracer` per column, never below 0), shifted by `k`.
 /// `size` is the number of shares (0 = one per measured ion). `None` for an empty spectrum
 /// or once `cancel` is set: with 1000 ions the fit takes seconds.
-pub fn correct_by_formula(
+pub(crate) fn correct_by_formula(
     labelled: &[f64],
     formula: &Formula,
     table: &IsotopeTable,
@@ -89,7 +87,7 @@ pub fn correct_by_formula(
 /// the reference spectrum shifted by `k` for `k` labelled atoms. `m1` corrects the shifted `M+0`/`M+1`
 /// of the reference for the tracer's own natural heavy isotope (0 = off). `None` when either side is empty
 /// or once `cancel` is set.
-pub fn correct_by_reference(
+pub(crate) fn correct_by_reference(
     labelled: &[Vec<f64>],
     unlabelled: &[Vec<f64>],
     m1: f64,
@@ -127,7 +125,7 @@ pub fn correct_by_reference(
 }
 
 /// Mean MID of replicates and `1.96 · sd / √n` (old `MIDSolver(vv)`). `None` without replicates.
-pub fn replicate_mean(rows: &[Vec<f64>]) -> Option<MidFit> {
+pub(crate) fn replicate_mean(rows: &[Vec<f64>]) -> Option<MidFit> {
     let cols = rows.first()?.len();
     let rows: Vec<Vec<f64>> = rows.iter().map(|r| normalize(r)).collect();
     let n = rows.len() as f64;

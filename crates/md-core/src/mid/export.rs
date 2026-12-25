@@ -10,7 +10,7 @@ use crate::library::LibraryCompound;
 
 /// A number as Qt's `QTextStream` writes it: `%g` with 6 significant digits, `nan`, `inf`, and `0` for
 /// -0 (printf: `-0`).
-pub fn qt_g(v: f64) -> String {
+pub(crate) fn qt_g(v: f64) -> String {
     if v.is_nan() {
         return "nan".into();
     }
