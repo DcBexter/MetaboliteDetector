@@ -381,8 +381,7 @@ scan (§6.4). Times are seconds like `Chromatogram`; the `.calib` file holds mil
 
 Calibration from a run: `marker_peaks` runs the matched detector (§3.3) on the marker ion trace (± 0.5)
 and takes the highest raw scan of each peak. `series_points` gives the n highest peaks, in time order, the
-RIs of an alkane series (C10, C11, … → 1000, 1100, …); `window_points` takes the highest peak in a known
-time window per marker. The app's *Analysis → RI calibration* window finds alkanes in the active run
+RIs of an alkane series (C10, C11, … → 1000, 1100, …). The app's *Analysis → RI calibration* window finds alkanes in the active run
 (m/z 57, C10–C36 by default) or loads/saves a `.calib`; the calibration applies to all open runs and to the
 library search, and the status bar shows the RI of the scan or selected component.
 
@@ -576,7 +575,7 @@ All 15 example runs against the TargetSearchData library (12 entries, converted 
 2026-10-20 on a loaded machine: 1.1 s with 1 run in memory (33 MiB peak working set), 0.17 s with 4
 (90 MiB), 0.10 s with 15 (189 MiB). 150 runs (the 15 ten times) with 4 take 2.6 s and stay at 82 MiB, so
 memory depends on the runs in memory, not on the study size (`examples/batch.rs`). Reading the file
-(~27 ms per run) is the largest share. Untargeted, the 15 runs give 97 unknown substances besides the 5
+(~27 ms per run then, about 4 ms since #571) was the largest share. Untargeted, the 15 runs give 97 unknown substances besides the 5
 library substances; with the rescan 380 of 1530 cells of 102 substances are filled (435 ions added, 2 ms
 pooling, 1.1 s rescan with 4 in parallel), measured 2026-10-20 with `examples/batch.rs` after #110.
 Reusing the pass-1 peaks (#363) takes the rescan of the 15 runs with 4 in parallel from 80 to 66 ms
@@ -1097,7 +1096,7 @@ tests run instead of skipping.
 `.github/workflows/ci.yml` runs for every non-draft PR and every push to `main`, with no paths filter, because the required
 checks must report on every PR. Ubuntu runs `cargo fmt --check`, Clippy (warnings fail), the tests through `cargo llvm-cov` and the
 Sonar scan, so Linux builds once for both; Windows only runs the tests: little code is platform-specific
-(`cfg(windows)` in `persist.rs`, `update.rs` and `build.rs`), and Clippy does not see it. PRs without changes to
+(`cfg(windows)` in md-app's `persist.rs`, `update.rs`, `menu.rs` and `build.rs` and in md-cli), and Clippy does not see it. PRs without changes to
 `crates/`, the Cargo files, the toolchain, `sonar-project.properties` or the workflow skip the build and only run the Sonar scan;
 `main` always builds. CI builds without debug info. The summary job `CI` fails unless both OS jobs succeeded; it is the required CI
 result for `main`. It does not fetch the example data, so those tests skip themselves;

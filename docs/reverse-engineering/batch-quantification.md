@@ -150,7 +150,7 @@ matches the other 72 to 1e-9 relative (checked again with the final generator). 
 
 Export: `BatchQuantificationResultWidget::exportData` (0x4506c0) writes the shown table model cell by cell (header
 row, then the rows of the model), so the group view with its p-value column is exported as shown. The port writes
-`FILE.groupstats.csv` next to the results CSV (`Table::write_group_stats_file`).
+`FILE.groupstats.csv` next to the results CSV (`Table::write_group_stats_csv`).
 
 ## Port: what differs
 
