@@ -20,7 +20,7 @@ env:
   CARGO_TERM_COLOR: always
 jobs:
   version:
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-vorbereiten.yml@df19234e72517fc370743f31924ac52605660097 # v0.4.5
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-vorbereiten.yml@b758cf160c524d81f06751404368657576fd63ce # v0.4.6
     with:
       veroeffentlichen: ${{ inputs.veroeffentlichen == true }}
   build:
@@ -46,7 +46,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: DcBexter/rust-bausteine
-          ref: df19234e72517fc370743f31924ac52605660097 # v0.4.5
+          ref: b758cf160c524d81f06751404368657576fd63ce # v0.4.6
           path: .gemeinsam
           persist-credentials: false
       # Installs the toolchain pinned in rust-toolchain.toml.
@@ -119,7 +119,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     permissions:
       contents: write
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-release.yml@df19234e72517fc370743f31924ac52605660097 # v0.4.5
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-release.yml@b758cf160c524d81f06751404368657576fd63ce # v0.4.6
     with:
       name: MetaboliteDetector
       tag: ${{ needs.version.outputs.tag }}
@@ -129,7 +129,7 @@ jobs:
       contents: write
       pull-requests: write
       actions: write
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-aufraeumen.yml@df19234e72517fc370743f31924ac52605660097 # v0.4.5
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-aufraeumen.yml@b758cf160c524d81f06751404368657576fd63ce # v0.4.6
     with:
       tag: ${{ needs.version.outputs.tag }}
       pruefungen: '' # main requires "CodeQL", which only a pull request opened by a person starts

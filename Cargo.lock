@@ -987,7 +987,7 @@ dependencies = [
 [[package]]
 name = "egui-app-update"
 version = "0.0.0"
-source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.5#df19234e72517fc370743f31924ac52605660097"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.6#b758cf160c524d81f06751404368657576fd63ce"
 dependencies = [
  "egui",
  "egui-look",
@@ -1001,7 +1001,7 @@ dependencies = [
 [[package]]
 name = "egui-look"
 version = "0.0.0"
-source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.5#df19234e72517fc370743f31924ac52605660097"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.6#b758cf160c524d81f06751404368657576fd63ce"
 dependencies = [
  "egui",
  "egui-phosphor",
@@ -3277,7 +3277,7 @@ dependencies = [
 [[package]]
 name = "rust-bausteine"
 version = "0.0.0"
-source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.5#df19234e72517fc370743f31924ac52605660097"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.6#b758cf160c524d81f06751404368657576fd63ce"
 dependencies = [
  "egui-app-update",
 ]
