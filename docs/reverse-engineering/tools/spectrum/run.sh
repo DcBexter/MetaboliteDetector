@@ -2,7 +2,7 @@
 # Runs the old binary's centroiding and binning on a cases file, for the test matches_old_program
 # (crates/md-core/tests/centroid.rs). Never commit the output. Run on Linux/WSL with the old binary
 # installed (or MD_APP pointing to it), g++ and nm:
-#   MD_SPEC_CASES=DIR cargo test -p md-core --test centroid write_cases
+#   MD_SPEC_CASES=DIR cargo test -p md-core --test centroid -- --ignored write_cases
 #   docs/reverse-engineering/tools/spectrum/run.sh DIR      # reads DIR/cases.txt, writes DIR/old.txt
 #   MD_SPEC_OLD=DIR cargo test -p md-core --test centroid matches_old_program
 set -euo pipefail

@@ -76,10 +76,10 @@ fn dir(var: &str) -> Option<PathBuf> {
 }
 
 #[test]
+#[ignore = "generator for tools/spectrum/run.sh, writes to MD_SPEC_CASES"]
 fn write_cases() {
-    if let Some(d) = dir("MD_SPEC_CASES") {
-        std::fs::write(d.join("cases.txt"), cases()).unwrap();
-    }
+    let d = dir("MD_SPEC_CASES").expect("MD_SPEC_CASES");
+    std::fs::write(d.join("cases.txt"), cases()).unwrap();
 }
 
 #[test]
