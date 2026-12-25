@@ -937,6 +937,7 @@ dependencies = [
  "egui-winit",
  "egui_glow",
  "egui_system_font_provider",
+ "glow",
  "glutin",
  "glutin-winit",
  "image",
@@ -2176,7 +2177,9 @@ dependencies = [
  "rust-bausteine",
  "serde_json",
  "sys-locale",
+ "wgpu",
  "windows-registry",
+ "winit",
  "winresource",
 ]
 
