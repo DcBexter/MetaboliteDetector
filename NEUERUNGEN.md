@@ -1,3 +1,13 @@
+## Neu in 0.2.6
+
+- **Kleine Fenster:** Passt ein Menü nicht ins Fenster, verdeckt es die Menüleiste nicht mehr. Mausrad und Pfeiltasten rollen bis zum letzten Eintrag.
+- Kleine Verbesserungen im Hintergrund
+
+## New in 0.2.6
+
+- **Small windows:** A menu that does not fit into the window no longer covers the menu bar. The mouse wheel and the arrow keys scroll to its last entry.
+- Small improvements behind the scenes
+
 ## Neu in 0.2.5
 
 - **Schneller da, weniger Arbeitsspeicher:** Das Fenster öffnet sich schneller, und das Programm braucht deutlich weniger Arbeitsspeicher.
