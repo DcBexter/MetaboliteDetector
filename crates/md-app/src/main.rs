@@ -55,19 +55,6 @@ fn icon() -> egui::IconData {
         .expect("packaging/icon.png is a valid PNG")
 }
 
-/// Gives the title bar the colours of the program before the window shows: set later, Windows may keep it half dark.
-fn title_bar(cc: &eframe::CreationContext<'_>) {
-    use winit::window::Theme;
-    let theme = match cc.egui_ctx.options(|o| o.theme_preference) {
-        egui::ThemePreference::Dark => Some(Theme::Dark),
-        egui::ThemePreference::Light => Some(Theme::Light),
-        egui::ThemePreference::System => None,
-    };
-    if let Some(window) = cc.winit_window() {
-        window.set_theme(theme);
-    }
-}
-
 fn main() -> eframe::Result {
     // First, so the notes of `guard` and a failed start come in it too; a saved choice replaces it
     // in `restore`.
@@ -76,7 +63,7 @@ fn main() -> eframe::Result {
     let file = (persist::config_dir().or_else(|| eframe::storage_dir("MetaboliteDetector")))
         .map(|d| d.join("app.ron"));
     let (file, guarded) = persist::guard(file);
-    let mut app: Option<eframe::AppCreator> = Some(Box::new({
+    let app: eframe::AppCreator = Box::new({
         let file = file.clone();
         move |cc| {
             style::apply(&cc.egui_ctx);
@@ -90,37 +77,18 @@ fn main() -> eframe::Result {
                     app.open(&cc.egui_ctx, path);
                 }
             }
-            title_bar(cc);
             Ok(Box::new(app))
         }
-    }));
-    let mut open = |renderer| {
-        let options = eframe::NativeOptions {
-            viewport: egui::ViewportBuilder::default()
-                .with_title("MetaboliteDetector")
-                .with_icon(icon())
-                .with_inner_size([1200.0, 800.0]),
-            persistence_path: file.clone(),
-            renderer,
-            ..Default::default()
-        };
-        eframe::run_native(
-            "MetaboliteDetector",
-            options,
-            Box::new(|cc| app.take().ok_or("opened once")?(cc)),
-        )
+    });
+    let options = || eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("MetaboliteDetector")
+            .with_icon(icon())
+            .with_inner_size([1200.0, 800.0]),
+        persistence_path: file.clone(),
+        ..Default::default()
     };
-    let result = open(eframe::Renderer::Glow);
-    // Without a graphics driver Windows has only OpenGL 1.1, but DirectX 12 in software.
-    #[cfg(windows)]
-    let result = match result {
-        Err(
-            eframe::Error::OpenGL(_)
-            | eframe::Error::Glutin(_)
-            | eframe::Error::NoGlutinConfigs(..),
-        ) => open(eframe::Renderer::Wgpu),
-        result => result,
-    };
+    let result = rust_bausteine::window::run("MetaboliteDetector", options, app);
     // Without a console (release on Windows) a failed start (e.g. no OpenGL) would otherwise say nothing.
     if let Err(e) = &result {
         rfd::MessageDialog::new()
