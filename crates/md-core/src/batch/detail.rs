@@ -13,16 +13,18 @@ use crate::library::LibraryCompound;
 
 /// The largest peak of each of `ions` in `f` that has at least `min_sn`; a duplicate peak (§4.5)
 /// counts once. `None` where the ion has no such peak.
-pub(super) fn quant_peaks<'a>(f: &'a Found, ions: &[u32], min_sn: f32) -> Vec<Option<&'a IonPeak>> {
-    (ions.iter())
-        .map(|m| (f.ions.iter()).find(|p| p.mass == *m && p.signal_to_noise >= min_sn))
-        .collect()
+pub(super) fn quant_peaks<'a>(
+    f: &'a Found,
+    ions: &'a [u32],
+    min_sn: f32,
+) -> impl Iterator<Item = Option<&'a IonPeak>> {
+    ions.iter()
+        .map(move |m| (f.ions.iter()).find(|p| p.mass == *m && p.signal_to_noise >= min_sn))
 }
 
 /// The integral of each of `ions` in `f`, in `ions` order; `None` where the ion was not found.
 pub fn ion_integrals(f: &Found, ions: &[u32], min_sn: f32) -> Vec<Option<f64>> {
     quant_peaks(f, ions, min_sn)
-        .into_iter()
         .map(|p| p.map(|p| p.integral))
         .collect()
 }

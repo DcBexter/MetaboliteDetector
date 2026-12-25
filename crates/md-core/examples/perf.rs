@@ -3,18 +3,21 @@
 //! Default: 60 min at 20 scans/s with 500 ions per scan (36 000 scans, 18 M points, 300 000 peaks,
 //! 12 000 substances).
 
+use std::hint::black_box;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use md_core::andi;
 use md_core::batch::{
-    Found, IonPeak, RunResult, ScanSettings, Study, Unknown, add_unknowns, run_study,
+    self, Found, IonPeak, RunResult, ScanSettings, Study, StudyResult, TableSettings, Unknown,
+    add_unknowns, hit_index, run_study,
 };
 use md_core::deconv::{DeconvSettings, deconvolute};
 use md_core::isotope::IsotopeTable;
 use md_core::job::{Cancel, Progress};
 use md_core::library::{LibraryCompound, parse_msl};
 use md_core::mid::{Method, determine, frag_export};
+use md_core::normalize::{Normalization, apply};
 use md_core::peaks::{Detector, IonTraces, PeakSettings, reorder_peaks};
 use md_core::search::{PreparedLibrary, SearchSettings, map_compounds_to_library};
 use md_core::{Chromatogram, decimate};
@@ -63,7 +66,7 @@ fn main() {
     let mut repeats: Vec<_> = (0..15)
         .map(|_| {
             let t = Instant::now();
-            std::hint::black_box(c.sic(73.0, 0.5, &Cancel::default()));
+            black_box(c.sic(73.0, 0.5, &Cancel::default()));
             t.elapsed()
         })
         .collect();
@@ -84,7 +87,7 @@ fn main() {
     let t = Instant::now();
     for _ in 0..15 {
         for ys in [&tic, &sic] {
-            std::hint::black_box(decimate(
+            black_box(decimate(
                 &c.scan_times_s,
                 ys,
                 f64::NEG_INFINITY,
@@ -304,6 +307,30 @@ fn main() {
         "FRAG export ({} KiB): {:?}",
         e.csv.len() / 1024,
         t.elapsed()
+    );
+    // The batch window builds these on the UI thread, the last one for every removed substance.
+    let study = StudyResult {
+        runs: mid_runs,
+        ..Default::default()
+    };
+    let median = |f: &dyn Fn()| {
+        let mut v = [(); 15].map(|_| {
+            let t = Instant::now();
+            f();
+            t.elapsed()
+        });
+        v.sort();
+        v[7]
+    };
+    let s = TableSettings::default();
+    let result = batch::table(&study, &mids_lib, &s, None).unwrap();
+    println!(
+        "result table, {} substances x {} runs, median of 15: {:?}, hit index {:?}, z-scores {:?}",
+        result.rows.len(),
+        result.runs.len(),
+        median(&|| _ = black_box(batch::table(&study, &mids_lib, &s, None))),
+        median(&|| _ = black_box(hit_index(&study.runs))),
+        median(&|| _ = black_box(apply(&result, &Normalization::None, true).without_rows(&[3]))),
     );
     pool_unknowns();
     exact_mass_run(scans, ions);

@@ -188,11 +188,30 @@ the search over the 12 000 components of the run takes 21.2 ms here against 19.3
 list it replaced needed 16 bytes per hit (about 144 MB at cutoff 0). The rest of the gap, about 2 ms, is not explained.
 Tracked in #396.
 
+#571, batch window and opening of runs (one session on 2026-12-25, 8 alternating pairs on a busy machine with 32 threads,
+medians, measured at high process priority, `b424d11` is main before). The table is bit-identical. It is built on the UI thread;
+`examples/perf.rs` prints it for 1 000 substances × 200 runs. While background analyses fill the rayon pool it waits for them:
+59 ms at 1 000 × 200 (before 41 ms) and 65 ms at 5 000 × 200 (before 276 ms). Threads of its own instead of the pool stalled
+for seconds under that load. The hit index stays serial: the pool saved 5 to 30 ms once per scan, but cost more on an overloaded machine.
+
+| Operation (substances × runs) | `b424d11` | #571 |
+|---|---|---|
+| Result table, 1 000 × 200 / 5 000 × 200 / 1 000 × 1 000 | 49 / 238 / 262 ms | 3.7 / 19 / 20 ms |
+| Shown table after removing a substance, 5 000 × 200 | 45 ms | 9.9 ms |
+| Frame of the batch window, 1 000 × 200 / 1 000 × 1 000 | 7.4 / 36 ms | 2.4 / 12 ms |
+| Order of 12 000 components, unsorted (every frame) | 1.6 ms | 0.2 ms |
+| Open 20 runs of 138 MiB: time / peak memory | 2.4 s / 4.6 GiB | 1.9 s / 3.7 GiB |
+
+The batch table lays out only the value cells on screen, plus every text that could widen its column, so widths and scrolling
+stay the same (`cells_out_of_sight_change_nothing_on_screen`); values too long for the width of their column's heading therefore gain nothing.
+With a screen reader every cell is laid out. Files are opened up to 1 GiB at a time (`loading::Gate`): 512 MiB saved
+another 0.1 to 0.2 GiB on 10 large runs but opened them slower (one run each).
+
 Real runs (TargetSearchData, 4 400 scans, ~745 000 points, 6 MB `.cdf`): read + TIC 13–25 ms per
 file before #571 (about 4 ms since); all 15 runs in 0.27 s; ion traces + peak detection 4–8 ms per file, 630–950 peaks in 236 traces;
 with deconvolution 5–10 ms per file, 13–20 components of 15–21 ions
 (`cargo test --release -p md-core --test example_data -- --nocapture`).
-The app opens all 15 as an overlay in 0.06–0.21 s (one loader thread per file; status bar shows the time).
+The app opens all 15 as an overlay in 0.06–0.21 s (one loader thread per file, up to 1 GiB of files at a time; status bar shows the time).
 
 #571, one pass per record variable instead of a seek per value (the reader in [NetCDF import](#netcdf-import)).
 Old and new `md-core` alternating at high priority on a busy machine, minimum / median; 11 pairs of `md-cli` on the 15 real

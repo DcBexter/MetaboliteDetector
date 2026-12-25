@@ -140,9 +140,8 @@ fn divide(v: Option<f64>, d: Option<f64>) -> Option<f64> {
 /// Z-score of each substance over the runs where it has a value: `(x - mean) / sd` with the sample
 /// standard deviation (`tools::Filter::zScoreTransformation`, N-1). A substance with fewer than two
 /// values or no spread becomes all `None` (the old program yields NaN/inf).
-pub fn z_score(t: &Table) -> Table {
-    let mut out = t.clone();
-    for r in &mut out.rows {
+pub fn z_score(mut t: Table) -> Table {
+    for r in &mut t.rows {
         let x: Vec<f64> = r.values.iter().flatten().copied().collect();
         let n = x.len() as f64;
         let mean = x.iter().sum::<f64>() / n;
@@ -151,13 +150,13 @@ pub fn z_score(t: &Table) -> Table {
             *v = v.and_then(|v| (sd > 0.0).then(|| (v - mean) / sd));
         }
     }
-    out
+    t
 }
 
 /// The normalised table, then optionally its z-scores: the order of the old `getTableData`.
 pub fn apply(t: &Table, mode: &Normalization, z: bool) -> Table {
     let t = normalize(t, mode);
-    if z { z_score(&t) } else { t }
+    if z { z_score(t) } else { t }
 }
 
 #[cfg(test)]
@@ -348,7 +347,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let z = z_score(&t);
+        let z = z_score(t);
         assert_eq!(values(&z, 0), vec![Some(-1.0), Some(0.0), None, Some(1.0)]);
         assert_eq!(values(&z, 1), vec![None; 4]);
         assert_eq!(values(&z, 2), vec![None; 4]);
@@ -360,7 +359,7 @@ mod tests {
         let a = apply(&t, &Normalization::InternalStandard(0), true);
         assert_eq!(
             a,
-            z_score(&normalize(&t, &Normalization::InternalStandard(0)))
+            z_score(normalize(&t, &Normalization::InternalStandard(0)))
         );
         assert_eq!(apply(&t, &Normalization::None, false), t);
     }
