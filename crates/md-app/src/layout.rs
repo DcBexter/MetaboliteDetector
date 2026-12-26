@@ -3,6 +3,7 @@
 
 use eframe::egui;
 use egui_plot::{AxisHints, Plot};
+use md_core::results::next_sort;
 
 use crate::lang::t;
 
@@ -21,6 +22,36 @@ pub fn list_and_details<T>(
         .min_size(160.0)
         .show(ui, |ui| list(state, ui));
     egui::CentralPanel::default().show(ui, |ui| details(state, ui));
+}
+
+/// The heading of a sortable column: a click sorts, an arrow shows the direction. A screen reader
+/// hears the direction as well.
+pub fn sort_header<C: PartialEq>(
+    ui: &mut egui::Ui,
+    sort: &mut Option<(C, bool)>,
+    col: C,
+    title: &str,
+) {
+    let desc = sort.as_ref().filter(|s| s.0 == col).map(|s| s.1);
+    let arrow = desc.map_or("", |d| [" ▲", " ▼"][d as usize]);
+    let text = egui::RichText::new(format!("{title}{arrow}")).strong();
+    let resp = ui
+        .add(egui::Label::new(text).sense(egui::Sense::click()))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(t(
+            "Click to sort: ascending, descending, off",
+            "Klicken zum Sortieren: aufsteigend, absteigend, aus",
+        ));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ColumnHeader, true, title));
+    if let Some(desc) = desc {
+        use egui::accesskit::SortDirection::{Ascending, Descending};
+        ui.ctx().accesskit_node_builder(resp.id, |node| {
+            node.set_sort_direction(if desc { Descending } else { Ascending });
+        });
+    }
+    if resp.clicked() {
+        *sort = next_sort(sort.take(), col);
+    }
 }
 
 /// The areas of the main window; the View menu shows or hides each, egui keeps their sizes.

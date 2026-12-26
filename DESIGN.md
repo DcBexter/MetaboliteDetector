@@ -223,6 +223,9 @@ Small, quiet corners: 4 px on static widgets, 6 px on controls, windows and menu
   in a row stands before the name, so a long file name does not push it out of the window.
 - Component list: a virtualised `TableBuilder` with sortable headers; a click or ↑/↓ selects a row,
   and the selection scrolls into view.
+- Tables with columns sort by a click on the heading (`layout::sort_header`): ascending, descending, off. Missing
+  values of the statistics and batch tables stand last either way; quant ion lines stay under their substance and
+  the total stays on top.
 - Tables: striped `Grid`, `strong` header row, numbers with fixed decimals.
 
 ### Plots (signature component)

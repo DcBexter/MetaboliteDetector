@@ -2,6 +2,8 @@
 //! NaN ordering, digits, filters). The app draws what these functions return and rebuilds a
 //! [`BatchView`] only when the table generation or the view changes.
 
+use std::cmp::Ordering;
+
 use crate::batch::{Table, group_label, group_names};
 use crate::deconv::Component;
 use crate::detail::component_detail;
@@ -83,16 +85,53 @@ pub fn axis_index(v: f64) -> Option<usize> {
 }
 
 /// Rows of the two-group comparison to show: p at most `p_max` (1 or more keeps all, also those
-/// without p), ordered by p if `sort_by_p`, undefined p last (as 2).
-pub fn biomarker_rows(rows: &[Biomarker], p_max: f64, sort_by_p: bool) -> Vec<&Biomarker> {
+/// without p), ordered by the column (of [`biomarker_cells`]) and direction in `sort`.
+pub fn biomarker_rows<'a>(
+    t: &Table,
+    rows: &'a [Biomarker],
+    p_max: f64,
+    sort: Option<(usize, bool)>,
+) -> Vec<&'a Biomarker> {
     let mut shown: Vec<&Biomarker> = rows
         .iter()
         .filter(|r| p_max >= 1.0 || r.p.is_some_and(|p| p <= p_max))
         .collect();
-    if sort_by_p {
-        shown.sort_by(|a, b| a.p.unwrap_or(2.0).total_cmp(&b.p.unwrap_or(2.0)));
+    match sort {
+        Some((0, desc)) => {
+            shown.sort_by_cached_key(|r| t.rows[r.row].name.to_lowercase());
+            if desc {
+                shown.reverse();
+            }
+        }
+        Some((col, desc)) => {
+            let key = |r: &Biomarker| biomarker_number(t, r, col);
+            shown.sort_by(|a, b| missing_last(key(a), key(b), desc));
+        }
+        None => {}
     }
     shown
+}
+
+/// The number behind cell `col` of [`biomarker_cells`].
+fn biomarker_number(t: &Table, r: &Biomarker, col: usize) -> Option<f64> {
+    match col {
+        1 => Some(t.rows[r.row].rt_s),
+        2 | 3 => Some(r.hits[col - 2] as f64),
+        4 | 5 => Some(r.mean[col - 4]),
+        6 | 7 => Some(r.sd[col - 6]),
+        8 => Some(r.ratio),
+        _ => r.p,
+    }
+}
+
+/// The order of two numbers of a column; a missing or undefined (NaN) one is last either way.
+fn missing_last(a: Option<f64>, b: Option<f64>, desc: bool) -> Ordering {
+    let [a, b] = [a, b].map(|v| v.filter(|v| !v.is_nan()));
+    match (a, b) {
+        (Some(a), Some(b)) if desc => b.total_cmp(&a),
+        (Some(a), Some(b)) => a.total_cmp(&b),
+        _ => a.is_none().cmp(&b.is_none()),
+    }
 }
 
 /// The ten cells of a row of the two-group comparison.
@@ -168,6 +207,20 @@ pub enum Line {
     Ion(usize, usize),
 }
 
+/// What the batch table is sorted by. A run or statistic keeps its sort when columns move.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum SortBy {
+    Name,
+    Rt,
+    /// The column of the run with this index in `Table::sources`.
+    Run(usize),
+    /// A column of the group statistics.
+    Stat(Head),
+}
+
+/// The sorted column and whether it is descending; `None` is the order of the table.
+pub type Sort = Option<(SortBy, bool)>;
+
 /// Headings and lines of the batch table, and the data the cells need.
 #[derive(Debug, Default)]
 pub struct BatchView {
@@ -197,6 +250,65 @@ impl BatchView {
         }
     }
 
+    /// What column `j` after "Quant ions" sorts by.
+    pub fn sort_by(&self, t: &Table, j: usize) -> SortBy {
+        match self.mode {
+            Mode::Groups => SortBy::Stat(self.heads[j].clone()),
+            _ => SortBy::Run(t.sources[j]),
+        }
+    }
+
+    /// The lines in the order of `sort`: the total stays first, ions stay under their substance.
+    /// A column the table does not have leaves the order as it is.
+    pub fn sorted(mut self, t: &Table, sort: &Sort) -> Self {
+        let Some((by, desc)) = sort else { return self };
+        let mut order: Vec<usize> = (0..t.rows.len()).collect();
+        if *by == SortBy::Name {
+            order.sort_by_cached_key(|i| t.rows[*i].name.to_lowercase());
+            if *desc {
+                order.reverse();
+            }
+        } else {
+            let col = (0..self.heads.len()).find(|j| self.sort_by(t, *j) == *by);
+            let keys: Vec<Option<f64>> = (0..t.rows.len())
+                .map(|i| match col {
+                    None => (*by == SortBy::Rt).then_some(t.rows[i].rt_s),
+                    Some(j) => self.number(t, i, j),
+                })
+                .collect();
+            order.sort_by(|a, b| missing_last(keys[*a], keys[*b], *desc));
+        }
+        let mut rank = vec![0; order.len()];
+        for (k, i) in order.into_iter().enumerate() {
+            rank[i] = k + 1;
+        }
+        self.lines.sort_by_key(|l| match l {
+            Line::Total => 0,
+            Line::Substance(i) | Line::Ion(i, _) => rank[*i],
+        });
+        self
+    }
+
+    /// The number behind cell `j` of [`cells`](Self::cells).
+    fn number(&self, t: &Table, row: usize, j: usize) -> Option<f64> {
+        match self.mode {
+            Mode::Values => t.rows[row].values[j],
+            Mode::Times => t.rows[row].rts_s[j],
+            Mode::Groups => {
+                let groups: Vec<&str> = self.groups.iter().map(String::as_str).collect();
+                let stats = t.group_stats(row, &groups, self.blank.as_deref());
+                let k = j / if self.blank.is_some() { 4 } else { 3 };
+                match self.heads[j].title {
+                    Title::Stat(Stat::Mean) => Some(stats.groups[k].mean),
+                    Title::Stat(Stat::RelStdErr) => Some(stats.groups[k].rel_std_err),
+                    Title::Stat(Stat::Hits) => Some(stats.groups[k].hits as f64),
+                    Title::Stat(Stat::PBlank) => stats.p_blank[k],
+                    _ => stats.anova,
+                }
+            }
+        }
+    }
+
     /// Cells of substance `row` after "Quant ions".
     pub fn cells(&self, t: &Table, row: usize) -> Vec<String> {
         let groups: Vec<&str> = self.groups.iter().map(String::as_str).collect();
@@ -205,7 +317,7 @@ impl BatchView {
 }
 
 /// What a [`BatchView`] was built from.
-type Key = (u64, Mode, bool, bool, String);
+type Key = (u64, Mode, bool, bool, String, Sort);
 
 /// Keeps the [`BatchView`] of the shown table: rebuilt only when the table generation or the view
 /// options change, else every frame reuses it.
@@ -224,10 +336,12 @@ impl BatchViewCache {
         t: &Table,
         (mode, ion_rows, with_total): (Mode, bool, bool),
         blanks: &str,
+        sort: &Sort,
     ) -> &BatchView {
-        let key = (generation, mode, ion_rows, with_total, blanks.to_string());
+        let blank = blanks.to_string();
+        let key = (generation, mode, ion_rows, with_total, blank, sort.clone());
         if self.key.as_ref() != Some(&key) {
-            self.view = BatchView::new(t, mode, ion_rows, with_total, blanks);
+            self.view = BatchView::new(t, mode, ion_rows, with_total, blanks).sorted(t, sort);
             self.key = Some(key);
             self.rebuilds += 1;
         }
@@ -520,8 +634,8 @@ mod tests {
             bm(2, Some(0.01)),
             bm(3, Some(f64::NAN)),
         ];
-        let order = |p_max, sort| -> Vec<usize> {
-            biomarker_rows(&rows, p_max, sort)
+        let order = |p_max, sort: bool| -> Vec<usize> {
+            biomarker_rows(&table(&[], &[]), &rows, p_max, sort.then_some((9, false)))
                 .iter()
                 .map(|r| r.row)
                 .collect()
@@ -604,14 +718,105 @@ mod tests {
         let t = table(&[1.0, 2.0], &["A", "BLANK"]);
         let mut c = BatchViewCache::default();
         for _ in 0..5 {
-            c.get(1, &t, (Mode::Values, false, false), "BLANK");
+            c.get(1, &t, (Mode::Values, false, false), "BLANK", &None);
         }
         assert_eq!(c.rebuilds, 1);
-        c.get(2, &t, (Mode::Values, false, false), "BLANK");
-        c.get(2, &t, (Mode::Groups, false, false), "BLANK");
-        c.get(2, &t, (Mode::Groups, true, false), "BLANK");
-        c.get(2, &t, (Mode::Groups, true, false), "OTHER");
+        c.get(2, &t, (Mode::Values, false, false), "BLANK", &None);
+        c.get(2, &t, (Mode::Groups, false, false), "BLANK", &None);
+        c.get(2, &t, (Mode::Groups, true, false), "BLANK", &None);
+        c.get(2, &t, (Mode::Groups, true, false), "OTHER", &None);
         assert_eq!(c.rebuilds, 5);
+        let sort = Some((SortBy::Name, true));
+        c.get(2, &t, (Mode::Groups, true, false), "OTHER", &sort);
+        assert_eq!(c.rebuilds, 6);
+    }
+
+    #[test]
+    fn biomarkers_sort_by_every_column_with_undefined_numbers_last() {
+        let mut t = table(&[], &[]);
+        t.rows = ["b", "C", "a"].map(|n| named(n, 60.0, &[])).into();
+        t.rows[1].rt_s = 30.0;
+        let mut rows = [bm(0, Some(0.5)), bm(1, None), bm(2, Some(0.01))];
+        rows[0].ratio = f64::NAN;
+        rows[1].ratio = 3.0;
+        rows[2].hits = [0, 5];
+        let order = |col, desc| -> Vec<usize> {
+            let shown = biomarker_rows(&t, &rows, 1.0, Some((col, desc)));
+            shown.iter().map(|r| r.row).collect()
+        };
+        assert_eq!(order(0, false), [2, 0, 1]);
+        assert_eq!(order(0, true), [1, 0, 2]);
+        assert_eq!(order(1, false)[0], 1);
+        assert_eq!(order(2, false)[0], 2);
+        assert_eq!(order(3, true)[0], 2);
+        assert_eq!(order(8, false), [2, 1, 0]);
+        assert_eq!(order(8, true), [1, 2, 0]);
+        assert_eq!(order(9, false), [2, 0, 1]);
+        assert_eq!(order(9, true), [0, 2, 1]);
+    }
+
+    fn named(name: &str, rt_s: f64, values: &[Option<f64>]) -> Row {
+        Row {
+            compound: 0,
+            name: name.into(),
+            rt_s,
+            ions: vec![73],
+            values: values.to_vec(),
+            rts_s: values.to_vec(),
+        }
+    }
+
+    #[test]
+    fn the_batch_table_sorts_substances_with_their_ions_below_the_total() {
+        let mut t = table(&[1.0, 2.0], &["A", "BLANK"]);
+        t.sources = vec![4, 7];
+        t.rows = vec![
+            named("b", 10.0, &[Some(5.0), None]),
+            named("C", 30.0, &[None, Some(1.0)]),
+            named("a", 20.0, &[Some(9.0), Some(2.0)]),
+        ];
+        let view = |mode, ions, by: SortBy, desc| {
+            BatchView::new(&t, mode, ions, true, "BLANK").sorted(&t, &Some((by, desc)))
+        };
+        let order = |mode, by, desc| -> Vec<usize> {
+            let lines = view(mode, false, by, desc).lines.into_iter();
+            lines
+                .filter_map(|l| match l {
+                    Line::Substance(i) => Some(i),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(order(Mode::Values, SortBy::Name, false), [2, 0, 1]);
+        assert_eq!(order(Mode::Values, SortBy::Rt, true), [1, 2, 0]);
+        // Not found in the run is last in both directions.
+        assert_eq!(order(Mode::Values, SortBy::Run(4), false), [0, 2, 1]);
+        assert_eq!(order(Mode::Times, SortBy::Run(4), true), [2, 0, 1]);
+        assert_eq!(order(Mode::Values, SortBy::Run(7), true), [2, 1, 0]);
+        // A run that is not in the table, or the other kind of column, changes nothing.
+        assert_eq!(order(Mode::Values, SortBy::Run(5), true), [0, 1, 2]);
+        assert_eq!(order(Mode::Groups, SortBy::Run(4), true), [0, 1, 2]);
+        // Every statistic sorts by the number its cell shows.
+        let v = BatchView::new(&t, Mode::Groups, false, true, "BLANK");
+        for j in 0..v.heads.len() {
+            let numbers: Vec<f64> = order(Mode::Groups, v.sort_by(&t, j), false)
+                .into_iter()
+                .map(|i| v.cells(&t, i)[j].parse().unwrap_or(f64::INFINITY))
+                .collect();
+            assert!(numbers.is_sorted(), "{:?}: {numbers:?}", v.heads[j]);
+        }
+        assert_eq!(
+            view(Mode::Values, true, SortBy::Run(4), true).lines,
+            [
+                Line::Total,
+                Line::Substance(2),
+                Line::Ion(2, 0),
+                Line::Substance(0),
+                Line::Ion(0, 0),
+                Line::Substance(1),
+                Line::Ion(1, 0),
+            ]
+        );
     }
 
     #[test]

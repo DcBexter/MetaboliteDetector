@@ -7,8 +7,8 @@ use eframe::egui;
 use egui_extras::{Column, TableBuilder};
 use md_core::Chromatogram;
 use md_core::results::{
-    Col, ListRow as Row, PLAIN, ResultRow, WITH_LIBRARY, find_substance, next_sort, order,
-    result_rows, sort_by_apex, write_csv,
+    Col, ListRow as Row, PLAIN, ResultRow, WITH_LIBRARY, find_substance, order, result_rows,
+    sort_by_apex, write_csv,
 };
 use md_core::ri::RiCalibration;
 use md_core::search::Identification;
@@ -17,6 +17,7 @@ use std::sync::{Arc, Weak};
 use crate::Run;
 use crate::identify::Library;
 use crate::lang::{Msg, msg, t, tf};
+use crate::layout;
 
 /// The header text of a column in the app's spelling; the CSV keeps the old program's
 /// (`md_core::results::write_csv`).
@@ -431,7 +432,9 @@ fn table(
         t.header(20.0, |mut h| {
             for c in cols {
                 h.col(|ui| {
-                    ui.with_layout(align(*c), |ui| header_cell(ui, sort, *c));
+                    ui.with_layout(align(*c), |ui| {
+                        layout::sort_header(ui, sort, *c, title(*c));
+                    });
                 });
             }
         })
@@ -462,24 +465,6 @@ fn table(
         });
     });
     clicked
-}
-
-fn header_cell(ui: &mut egui::Ui, sort: &mut Option<(Col, bool)>, col: Col) {
-    let arrow = match *sort {
-        Some((s, d)) if s == col => [" ▲", " ▼"][d as usize],
-        _ => "",
-    };
-    let text = egui::RichText::new(format!("{}{arrow}", title(col))).strong();
-    let resp = ui
-        .add(egui::Label::new(text).sense(egui::Sense::click()))
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(t(
-            "Click to sort: ascending, descending, off",
-            "Klicken zum Sortieren: aufsteigend, absteigend, aus",
-        ));
-    if resp.clicked() {
-        *sort = next_sort(*sort, col);
-    }
 }
 
 /// Cell text as the old table showed it (a missing value as a dash).
