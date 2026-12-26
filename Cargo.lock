@@ -216,7 +216,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -972,7 +972,7 @@ dependencies = [
 [[package]]
 name = "egui-app-update"
 version = "0.0.0"
-source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.13#df42c77971927b582af11d0f4e2e8903138cc027"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.15#61fbc0928094a9fe193cd4692d352de335c3ebe1"
 dependencies = [
  "egui",
  "egui-look",
@@ -981,12 +981,13 @@ dependencies = [
  "sha2",
  "tempfile",
  "ureq",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "egui-look"
 version = "0.0.0"
-source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.13#df42c77971927b582af11d0f4e2e8903138cc027"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.15#61fbc0928094a9fe193cd4692d352de335c3ebe1"
 dependencies = [
  "egui",
  "egui-phosphor",
@@ -1024,7 +1025,7 @@ dependencies = [
 [[package]]
 name = "egui-window"
 version = "0.0.0"
-source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.13#df42c77971927b582af11d0f4e2e8903138cc027"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.15#61fbc0928094a9fe193cd4692d352de335c3ebe1"
 dependencies = [
  "eframe",
  "wgpu",
@@ -1251,7 +1252,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3274,7 +3275,7 @@ dependencies = [
 [[package]]
 name = "rust-bausteine"
 version = "0.0.0"
-source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.13#df42c77971927b582af11d0f4e2e8903138cc027"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.15#61fbc0928094a9fe193cd4692d352de335c3ebe1"
 dependencies = [
  "egui-app-update",
  "egui-look",
@@ -3325,7 +3326,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3382,7 +3383,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3804,7 +3805,7 @@ dependencies = [
  "getrandom 0.4.4",
  "once_cell",
  "rustix 1.1.7",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4650,7 +4651,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
