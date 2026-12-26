@@ -1,5 +1,6 @@
 //! Help → Check for updates (#235): the search, the windows and the exchange of the program come from
-//! rust-bausteine. Here is what this program tells it, its settings file and the update of an installed program through the setup.
+//! rust-bausteine, also the update of a program its setup installed. Here is what this program tells it, its settings file
+//! and the way from an MSI to the setup.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -53,12 +54,12 @@ const PROGRAM: Program = Program {
     start_args: &[],
     terminal: false,
     special: || {
-        installed_for_all_users().map(|_| Special {
+        msi_for_all_users().map(|_| Special {
             file: "MetaboliteDetector-Setup.exe",
             // The first version with a setup; before that there was an MSI.
             oldest: "0.2.4",
             install: |data| {
-                if installed_for_all_users() == Some(true) {
+                if msi_for_all_users() == Some(true) {
                     return Err(text!(
                         "This program is installed for all users, so it cannot replace itself. Please download MetaboliteDetector-Setup.exe from {REPO}/releases and start it. It asks for administrator rights.",
                         "Das Programm ist für alle Benutzer installiert und kann sich deshalb nicht selbst ersetzen. Bitte MetaboliteDetector-Setup.exe von {REPO}/releases herunterladen und starten. Es fragt nach Administratorrechten."
@@ -314,17 +315,18 @@ pub fn windows_dir() -> PathBuf {
     std::env::var_os("SystemRoot").map_or_else(|| r"C:\Windows".into(), PathBuf::from)
 }
 
-/// Whether an installer put this program here, and then whether it did for all users. The setup
-/// registers its folder; the MSI installs into `<LocalAppData>\Programs`, with `ALLUSERS=1` into `<ProgramFiles>`.
-fn installed_for_all_users() -> Option<bool> {
+/// Whether the MSI put this program here, and then whether it did for all users: it installs into
+/// `<LocalAppData>\Programs`, with `ALLUSERS=1` into `<ProgramFiles>`. The setup can use the same folders, but
+/// registers them; those are the library's.
+fn msi_for_all_users() -> Option<bool> {
     if !PUBLISHED || !cfg!(windows) {
         return None;
     }
     let env = |k| std::env::var(k).ok();
     let exe = std::env::current_exe().ok()?;
-    installed_in(
+    msi_in(
         &exe.to_string_lossy(),
-        [(registered_dir(true), true), (registered_dir(false), false)],
+        [registered_dir(true), registered_dir(false)],
         env("LOCALAPPDATA").as_deref(),
         env("ProgramFiles").as_deref(),
     )
@@ -348,10 +350,10 @@ fn registered_dir(_: bool) -> Option<String> {
     None
 }
 
-/// `registered`: the folders the setup registered, each with whether it is for all users.
-fn installed_in(
+/// `registered`: the folders the setup registered.
+fn msi_in(
     exe: &str,
-    registered: [(Option<String>, bool); 2],
+    registered: [Option<String>; 2],
     local_app_data: Option<&str>,
     program_files: Option<&str>,
 ) -> Option<bool> {
@@ -361,10 +363,8 @@ fn installed_in(
     let installed = |base: Option<&str>, sub: &str| {
         base.is_some_and(|b| !b.is_empty() && dir == format!("{}/{sub}", norm(b)))
     };
-    for (registered_dir, all_users) in registered {
-        if registered_dir.is_some_and(|d| norm(&d) == dir) {
-            return Some(all_users);
-        }
+    if registered.iter().flatten().any(|d| norm(d) == dir) {
+        return None;
     }
     if installed(program_files, "metabolitedetector") {
         return Some(true);
@@ -441,10 +441,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_installed_program_is_known_by_its_folder() {
+    fn a_program_from_the_msi_is_known_by_its_folder() {
         let local = Some(r"C:\Users\Ana\AppData\Local");
         let pf = Some(r"C:\Program Files\");
-        let k = |exe| installed_in(exe, [(None, true), (None, false)], local, pf);
+        let k = |exe| msi_in(exe, [None, None], local, pf);
         for (exe, want) in [
             (
                 r"C:\Users\Ana\AppData\Local\Programs\MetaboliteDetector\metabolite-detector.exe",
@@ -470,15 +470,17 @@ mod tests {
         ] {
             assert_eq!(k(exe), want, "{exe}");
         }
-        // Another folder chosen in the setup, for all users or for one.
-        let lab = || Some(r"D:\Lab\".to_owned());
-        let k = |exe, all, one| installed_in(exe, [(all, true), (one, false)], local, pf);
-        let exe = r"d:\lab\metabolite-detector.exe";
-        assert_eq!(k(exe, lab(), None), Some(true));
-        assert_eq!(k(exe, None, lab()), Some(false));
-        // A portable copy elsewhere stays portable, also beside another program's uninstaller.
-        assert_eq!(k(r"D:\Tools\md.exe", lab(), lab()), None);
-        assert_eq!(k(r"D:\md.exe", None, None), None);
+        // The setup put it there, for all users or for one: the library updates it.
+        for dir in [
+            r"C:\Users\Ana\AppData\Local\Programs\MetaboliteDetector\",
+            r"C:\Program Files\MetaboliteDetector",
+        ] {
+            let exe = format!(r"{}\metabolite-detector.exe", dir.trim_end_matches('\\'));
+            let setup = || Some(dir.to_owned());
+            assert_eq!(msi_in(&exe, [setup(), None], local, pf), None, "{dir}");
+            assert_eq!(msi_in(&exe, [None, setup()], local, pf), None, "{dir}");
+        }
+        assert_eq!(k(r"D:\md.exe"), None);
     }
 
     #[test]

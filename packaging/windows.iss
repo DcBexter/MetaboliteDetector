@@ -10,8 +10,6 @@
 #define MsiUpgradeCode "{2E75E840-1C36-4010-9049-025727FAE50E}"
 
 [Setup]
-; For all users: MetaboliteDetector-Setup.exe /ALLUSERS
-PrivilegesRequiredOverridesAllowed=commandline
 ; Once the MSI is gone, cancelling would leave no version at all.
 AllowCancelDuringInstall=no
 

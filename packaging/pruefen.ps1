@@ -1,5 +1,5 @@
 # Tries the setup, run by .github/workflows/release.yml on a fresh machine with administrator rights:
-# over the MSI 0.2.3, over the MSI for all users, over a newer version, and removes it each time.
+# over the MSI 0.2.3, over the MSI for all users, over a newer version and as an update, and removes it each time.
 param([Parameter(Mandatory)] $setup, [Parameter(Mandatory)] $newer, [Parameter(Mandatory)] $version)
 $ErrorActionPreference = 'Stop'
 $msi = "$env:RUNNER_TEMP\old.msi"
@@ -49,7 +49,7 @@ $lock.Close()
 if (!$process.ExitCode) { throw 'The setup should have failed: md-cli.exe was in use' }
 if (@(Get-Installed).DisplayVersion -ne '0.2.3' -or (Get-FileHash "$user\metabolite-detector.exe").Hash -ne $before) { throw 'The failed setup changed the previous version' }
 
-Write-Host '--- over the MSI, as the app does it'
+Write-Host '--- over the MSI, as the app does it there'
 Invoke-Checked $setup '/SILENT /CURRENTUSER /NORESTART'
 Assert-Installed $user $version 'Over the MSI'
 foreach ($place in 'Desktop', 'Programs') {
@@ -71,6 +71,14 @@ Write-Host '--- back from a newer version'
 Invoke-Checked $newer "$silent /CURRENTUSER"
 Invoke-Checked $setup "$silent /CURRENTUSER"
 Assert-Installed $user $version 'Over a newer version'
+
+Write-Host '--- as the app does it from now on: every option is known, so nobody has to click'
+$process = Start-Process $setup '/UPDATE=1 /CURRENTUSER /NORESTART' -PassThru
+$null = $process.Handle # or ExitCode stays empty
+if (!$process.WaitForExit(90000)) { $process.Kill(); throw 'The update waits for someone' }
+if ($process.ExitCode) { throw "The update ended with $($process.ExitCode)" }
+Assert-Installed $user $version 'As an update'
+Get-ChildItem $user -Recurse -Include *.exe.alt, *.dll.alt | Remove-Item # the app does this after its start
 Uninstall-Setup $user
 
 Write-Host '--- over the MSI for all users'

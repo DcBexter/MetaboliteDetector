@@ -17,7 +17,7 @@ A fast rewrite of MetaboliteDetector 3.3. It opens your old files and needs neit
 
 Get the latest version from the [Releases page](https://github.com/DcBexter/MetaboliteDetector/releases):
 
-- **Windows:** download `MetaboliteDetector-Setup.exe`, open it and click **Install**. No admin rights needed. The app is then on the desktop and in the Start menu.
+- **Windows:** download `MetaboliteDetector-Setup.exe`, open it and click **Install**. The first time it asks whether to install just for you or for all users of the computer; only the latter needs admin rights. The app is then on the desktop and in the Start menu.
 - **Windows without installing:** download the file ending in `-portable.exe` and start it.
 - **Linux:** extract the `.tar.gz` file and start `metabolite-detector`. Needs Ubuntu 24.04 or another system with glibc 2.39 or newer.
 
