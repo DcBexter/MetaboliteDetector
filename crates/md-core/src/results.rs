@@ -199,7 +199,7 @@ pub struct ListRow {
 }
 
 /// Click order of a column header: ascending, descending, off.
-pub fn next_sort(sort: Option<(Col, bool)>, col: Col) -> Option<(Col, bool)> {
+pub fn next_sort<C: PartialEq>(sort: Option<(C, bool)>, col: C) -> Option<(C, bool)> {
     match sort {
         Some((s, false)) if s == col => Some((col, true)),
         Some((s, true)) if s == col => None,

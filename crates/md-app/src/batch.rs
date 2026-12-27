@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::errors;
 use crate::lang::{self, Msg, msg, tf};
-use crate::layout::ToolWindow;
+use crate::layout::{self, ToolWindow};
 use crate::settings::{name_of, row};
 use eframe::egui;
 use egui_extras::{Column, TableBuilder};
@@ -25,7 +25,7 @@ use md_core::mid::frag_export;
 use md_core::normalize::{Normalization, POOL_GROUP, Pool, apply, pool_mapping_text};
 use md_core::ri::RiCalibration;
 use md_core::settings::{AnalysisSettings, GcmsSettings, keys};
-use md_core::view::{self, BatchView, BatchViewCache, Line, Mode, Stat, Title};
+use md_core::view::{self, BatchView, BatchViewCache, Line, Mode, Sort, SortBy, Stat, Title};
 
 use crate::Job;
 use crate::identify::Library;
@@ -152,6 +152,7 @@ pub struct Batch {
     table: Option<(TableKey, Result<Table, String>)>,
     norm: Norm,
     view: View,
+    sort: Sort,
     /// Total intensities of the shown table (`generation`), when they are displayed.
     totals: (u64, Vec<f64>),
     /// `table` normalised as `norm` says.
@@ -473,6 +474,7 @@ impl Default for Batch {
             totals: (0, Vec::new()),
             shown: None,
             generation: 0,
+            sort: None,
             batch_view: BatchViewCache::default(),
             times: None,
             note: Msg::default(),
@@ -1093,7 +1095,13 @@ impl Batch {
                     let shape = |v: &View| (v.mode, v.ion_rows, v.totals);
                     let groups = &self
                         .batch_view
-                        .get(self.generation, shown, shape(&self.view), &self.view.blanks)
+                        .get(
+                            self.generation,
+                            shown,
+                            shape(&self.view),
+                            &self.view.blanks,
+                            &self.sort,
+                        )
                         .groups;
                     view_controls(
                         ui,
@@ -1108,6 +1116,7 @@ impl Batch {
                         shown,
                         shape(&self.view),
                         &self.view.blanks,
+                        &self.sort,
                     );
                     if self.view.totals && self.totals.0 != self.generation {
                         self.totals = (self.generation, shown.total_intensities());
@@ -1117,7 +1126,9 @@ impl Batch {
                         scan,
                         settings: &self.settings,
                     };
-                    if let Some(act) = table_view(ui, shown, &self.norm, &self.view, totals, bv, &d)
+                    let sort = &mut self.sort;
+                    if let Some(act) =
+                        table_view(ui, shown, &self.norm, &self.view, sort, totals, bv, &d)
                     {
                         self.norm.edits.apply(act, t.runs.len());
                     }
@@ -1710,11 +1721,13 @@ const VALUE_WIDTH: f32 = 70.0;
 /// those on screen ([`Body::values`]). The header has every column: its buttons take the focus in turn.
 /// Returns what the user clicked to change the table.
 /// shortcut: the total row scrolls with the rows instead of sticking.
+#[allow(clippy::too_many_arguments)]
 fn table_view(
     ui: &mut egui::Ui,
     t: &Table,
     norm: &Norm,
     v: &View,
+    sort: &mut Sort,
     totals: Option<&[f64]>,
     bv: &BatchView,
     d: &Detail,
@@ -1780,19 +1793,20 @@ fn table_view(
                 .columns(Column::auto().at_least(VALUE_WIDTH), heads.len())
                 .header(54.0, |mut h| {
                     h.col(|_| {});
-                    for title in [
-                        lang::t("Substance", "Substanz"),
-                        "RT (min)",
-                        lang::t("Quant ions", "Quant-Ionen"),
+                    for (by, title) in [
+                        (SortBy::Name, lang::t("Substance", "Substanz")),
+                        (SortBy::Rt, "RT (min)"),
                     ] {
-                        h.col(|ui| {
-                            ui.strong(title);
-                        });
+                        h.col(|ui| layout::sort_header(ui, sort, by, title));
                     }
+                    h.col(|ui| {
+                        ui.strong(lang::t("Quant ions", "Quant-Ionen"));
+                    });
                     for (j, head) in heads.iter().enumerate() {
                         let (cell, _) = h.col(|ui| {
                             ui.vertical(|ui| {
-                                ui.strong(title_text(&head.title));
+                                let title = title_text(&head.title);
+                                layout::sort_header(ui, sort, bv.sort_by(t, j), title);
                                 ui.label(match head.title {
                                     Title::Anova => lang::t("all groups", "alle Gruppen"),
                                     _ => &head.group,
@@ -2385,7 +2399,7 @@ mod tests {
                 });
                 let mut out = ctx.run_ui(input, |ui| {
                     let totals = v.totals.then_some(totals.as_slice());
-                    table_view(ui, &t, &Norm::default(), v, totals, &bv, &d);
+                    table_view(ui, &t, &Norm::default(), v, &mut None, totals, &bv, &d);
                 });
                 out.textures_delta.clear();
                 let mut drawn = Vec::new();

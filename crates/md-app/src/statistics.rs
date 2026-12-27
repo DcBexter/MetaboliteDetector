@@ -45,7 +45,8 @@ pub struct Statistics {
     seen: u64,
     /// Show only substances with p at most this.
     p_max: f64,
-    sort_by_p: bool,
+    /// Column of the comparison table and whether it is descending.
+    sort: Option<(usize, bool)>,
     tab: Tab,
     /// Substance (table row) of the box plot.
     selected: Option<usize>,
@@ -71,7 +72,8 @@ impl Default for Statistics {
             z_scored: false,
             seen: 0,
             p_max: 1.0,
-            sort_by_p: true,
+            // By p.
+            sort: Some((9, false)),
             tab: Tab::Table,
             selected: None,
             pca_view: PcaView::Scores,
@@ -219,7 +221,7 @@ fn samples_picker(ui: &mut egui::Ui, samples: &mut Samples) {
     });
 }
 
-fn filter_row(ui: &mut egui::Ui, t: &Table, p_max: &mut f64, sort_by_p: &mut bool, c: &TwoGroups) {
+fn filter_row(ui: &mut egui::Ui, t: &Table, p_max: &mut f64, c: &TwoGroups) {
     ui.horizontal(|ui| {
         let label = ui.label(lang::t("Show only p ≤", "Nur p ≤ zeigen"));
         ui.add(
@@ -229,7 +231,6 @@ fn filter_row(ui: &mut egui::Ui, t: &Table, p_max: &mut f64, sort_by_p: &mut boo
                 .max_decimals(4),
         )
         .labelled_by(label.id);
-        ui.checkbox(sort_by_p, lang::t("sort by p", "nach p sortieren"));
         if c.samples == Samples::Paired && !stats::pairs_match(t, c) {
             ui.colored_label(
                 ui.visuals().warn_fg_color,
@@ -285,6 +286,7 @@ fn biomarker_table(
     t: &Table,
     shown: &[&Biomarker],
     selected: Option<usize>,
+    sort: &mut Option<(usize, bool)>,
 ) -> Option<usize> {
     let titles: [&str; 10] = [
         lang::t("Substance", "Substanz"),
@@ -318,7 +320,7 @@ fn biomarker_table(
                     for (i, title) in titles.into_iter().enumerate() {
                         h.col(|ui| {
                             ui.with_layout(cell_layout(i), |ui| {
-                                ui.strong(title);
+                                layout::sort_header(ui, sort, i, title);
                             });
                         });
                     }
@@ -482,8 +484,8 @@ impl Statistics {
             ));
             return;
         }
-        filter_row(ui, t, &mut self.p_max, &mut self.sort_by_p, &cache.1);
-        let shown = biomarker_rows(&cache.2, self.p_max, self.sort_by_p);
+        filter_row(ui, t, &mut self.p_max, &cache.1);
+        let shown = biomarker_rows(t, &cache.2, self.p_max, self.sort);
         if let Some(note) = export_row(ui, t, &shown, cache.2.len()) {
             self.note = note;
         }
@@ -502,7 +504,7 @@ impl Statistics {
             )
             .into(),
         });
-        if let Some(c) = biomarker_table(ui, t, &shown, self.selected) {
+        if let Some(c) = biomarker_table(ui, t, &shown, self.selected, &mut self.sort) {
             self.selected = Some(c);
         }
     }
@@ -769,15 +771,27 @@ mod tests {
             ratio: 0.5,
             p: Some(0.5),
         };
-        let mut h = Harness::new_ui(|ui| {
-            biomarker_table(ui, &t, &[&b], None);
-        });
+        let mut sort = None;
+        let mut h = Harness::builder()
+            .with_context_setup(crate::style::apply)
+            .build_ui(|ui| {
+                biomarker_table(ui, &t, &[&b], None, &mut sort);
+            });
         h.run();
         for (title, cell) in [("Hits 1", "111"), ("Hits 2", "222")] {
             let head = h.get_by_label(title).rect().right();
             let num = h.get_by_label(cell).rect().right();
             assert!((head - num).abs() < 1.0, "{title}: {head} vs {num}");
         }
+        // A click sorts, and so does Enter on the heading with the focus.
+        h.get_by_label("Hits 2").click();
+        h.run();
+        h.get_by_label("Hits 2").focus();
+        h.run();
+        h.key_press(egui::Key::Enter);
+        h.run();
+        drop(h);
+        assert_eq!(sort, Some((3, true)));
     }
 
     /// A plot or table that takes all the free height must leave room for what follows it, or the
