@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: DcBexter/rust-bausteine
-          ref: e8b6a562a060ea48365a408320751f432175b086 # v0.4.19
+          ref: 3185dbc60728e22d4bf6ae5fe02e845a51c6c825 # v0.5.0
           path: .gemeinsam
           persist-credentials: false
       # The number and the news of the next version come from the pull requests (CONTRIBUTING.md).

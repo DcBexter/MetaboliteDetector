@@ -20,7 +20,7 @@ env:
   CARGO_TERM_COLOR: always
 jobs:
   version:
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-vorbereiten.yml@e8b6a562a060ea48365a408320751f432175b086 # v0.4.19
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-vorbereiten.yml@3185dbc60728e22d4bf6ae5fe02e845a51c6c825 # v0.5.0
     with:
       veroeffentlichen: ${{ inputs.veroeffentlichen == true }}
   build:
@@ -46,7 +46,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: DcBexter/rust-bausteine
-          ref: e8b6a562a060ea48365a408320751f432175b086 # v0.4.19
+          ref: 3185dbc60728e22d4bf6ae5fe02e845a51c6c825 # v0.5.0
           path: .gemeinsam
           persist-credentials: false
       # Installs the toolchain pinned in rust-toolchain.toml.
@@ -123,7 +123,7 @@ jobs:
       contents: write # push the tag and create the release
       id-token: write # sign where each file was built
       attestations: write # store that
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-release.yml@e8b6a562a060ea48365a408320751f432175b086 # v0.4.19
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-release.yml@3185dbc60728e22d4bf6ae5fe02e845a51c6c825 # v0.5.0
     with:
       name: MetaboliteDetector
       tag: ${{ needs.version.outputs.tag }}
@@ -131,6 +131,6 @@ jobs:
     needs: [version, release]
     permissions:
       contents: write # push the merged news as a branch
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-aufraeumen.yml@e8b6a562a060ea48365a408320751f432175b086 # v0.4.19
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-aufraeumen.yml@3185dbc60728e22d4bf6ae5fe02e845a51c6c825 # v0.5.0
     with:
       tag: ${{ needs.version.outputs.tag }}
